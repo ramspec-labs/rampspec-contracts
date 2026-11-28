@@ -140,6 +140,9 @@ struct ParsedArgs {
 }
 
 fn parse_args(env: &Env, args: &Map<Symbol, String>) -> Result<ParsedArgs, WebAuthError> {
+    if args.len() > 7 {
+        return Err(WebAuthError::MalformedArgument);
+    }
     let account = required(args, env, "account")?;
     let home_domain = required(args, env, "home_domain")?;
     let web_auth_domain = required(args, env, "web_auth_domain")?;
@@ -576,5 +579,28 @@ mod tests {
         let budget = env.cost_estimate().budget();
         assert!(budget.cpu_instruction_cost() <= 15_000_000);
         assert!(budget.memory_bytes_cost() <= 12_000_000);
+    }
+
+    #[test]
+    fn rejects_excess_argument_map_entries_before_parsing() {
+        let (env, contract_id, account, server) = setup(FixtureMode::Accept);
+        let client = WebAuthFixtureClient::new(&env, &contract_id);
+        let mut excess_args = args(&env, &account, &server, None, "nonce");
+        excess_args.set(
+            Symbol::new(&env, "extra_field1"),
+            String::from_str(&env, "value"),
+        );
+        excess_args.set(
+            Symbol::new(&env, "extra_field2"),
+            String::from_str(&env, "value"),
+        );
+        excess_args.set(
+            Symbol::new(&env, "extra_field3"),
+            String::from_str(&env, "value"),
+        );
+        assert_eq!(
+            client.try_web_auth_verify(&excess_args),
+            Err(Ok(WebAuthError::MalformedArgument))
+        );
     }
 }
