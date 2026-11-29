@@ -59,6 +59,25 @@ pub struct Ed25519Signature {
     pub signature: BytesN<64>,
 }
 
+pub fn compute_context_digest(env: &Env, auth_contexts: &Vec<Context>) -> BytesN<32> {
+    let encoded = auth_contexts.to_xdr(env);
+    env.crypto().sha256(&encoded).into()
+}
+
+fn enforce_context_digest(
+    env: &Env,
+    policy: &PolicyConfigV2,
+    auth_contexts: &Vec<Context>,
+) -> Result<(), PolicyAccountError> {
+    if let Some(expected) = &policy.expected_context_digest {
+        let actual = compute_context_digest(env, auth_contexts);
+        if actual != *expected {
+            return Err(PolicyAccountError::ContextDigestMismatch);
+        }
+    }
+    Ok(())
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PasskeySigner {
