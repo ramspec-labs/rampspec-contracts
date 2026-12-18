@@ -7,9 +7,11 @@ mod supersession;
 mod validation;
 
 use rampspec_shared_types::{
-    AttestorRecord, ContractError, EvidenceInput, EvidenceRecord, EvidenceStatus, SCHEMA_VERSION,
+    AttestorRecord, ContractError, EvidenceInput, EvidenceRecord, EvidenceStatus,
+    EvidenceBatchResult, InitializationManifest, StorageKeyCompatibility, SCHEMA_VERSION,
+    STORAGE_LAYOUT_VERSION,
 };
-use soroban_sdk::{Address, BytesN, Env, contract, contractevent, contractimpl};
+use soroban_sdk::{Address, BytesN, Env, Vec, Symbol, contract, contractevent, contractimpl, xdr::ToXdr};
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -17,6 +19,16 @@ pub struct Initialized {
     #[topic]
     pub admin: Address,
     pub schema_version: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InitializationManifestCommitted {
+    #[topic]
+    pub admin: Address,
+    pub manifest_hash: BytesN<32>,
+    pub schema_version: u32,
+    pub storage_layout_version: u32,
 }
 
 #[contractevent]
@@ -119,6 +131,41 @@ impl EvidenceRegistry {
         }
         .publish(&env);
         Ok(())
+    }
+
+    pub fn commit_initialization_manifest(
+        env: Env,
+        manifest_hash: BytesN<32>,
+    ) -> Result<InitializationManifest, ContractError> {
+        if manifest_hash.to_array() == [0; 32] {
+            return Err(ContractError::InvalidHash);
+        }
+        let admin = storage::admin(&env)?;
+        admin.require_auth();
+        let manifest = InitializationManifest {
+            schema_version: storage::schema_version(&env)?,
+            storage_layout_version: STORAGE_LAYOUT_VERSION,
+            manifest_hash,
+            committed_ledger: env.ledger().sequence(),
+            committed_by: admin.clone(),
+        };
+        env.storage().instance().set(&InstanceKeyV1::InitializationManifest, &manifest);
+        InitializationManifestCommitted {
+            admin,
+            manifest_hash: manifest.manifest_hash.clone(),
+            schema_version: manifest.schema_version,
+            storage_layout_version: manifest.storage_layout_version,
+        }
+        .publish(&env);
+        Ok(manifest)
+    }
+
+    pub fn get_initialization_manifest(env: Env) -> Option<InitializationManifest> {
+        env.storage().instance().get(&InstanceKeyV1::InitializationManifest)
+    }
+
+    pub fn get_initialization_budget(_env: Env) -> (u32, u32) {
+        (8, 16)
     }
 
     pub fn register_attestor(
@@ -238,6 +285,47 @@ impl EvidenceRegistry {
     #[must_use]
     pub fn get_evidence(env: Env, id: BytesN<32>) -> Option<EvidenceRecord> {
         storage::evidence(&env, &id)
+    }
+
+    pub fn get_evidence_batch(
+        env: Env,
+        ids: Vec<BytesN<32>>,
+    ) -> Result<Vec<EvidenceBatchResult>, ContractError> {
+        if ids.is_empty() || ids.len() > 16 {
+            return Err(ContractError::InvalidCounts);
+        }
+        let mut seen = Vec::new(&env);
+        let mut out = Vec::new(&env);
+        for id in ids.iter() {
+            if seen.contains(&id) {
+                return Err(ContractError::EvidenceAlreadyExists);
+            }
+            seen.push_back(id.clone());
+            out.push_back(EvidenceBatchResult { id: id.clone(), evidence: storage::evidence(&env, &id) });
+        }
+        Ok(out)
+    }
+
+    pub fn storage_key_compatibility(env: Env) -> StorageKeyCompatibility {
+        StorageKeyCompatibility {
+            schema_version: storage::schema_version(&env).unwrap_or(SCHEMA_VERSION),
+            storage_layout_version: STORAGE_LAYOUT_VERSION,
+            key_version: 1,
+            supported_key_versions: Vec::from_array(&env, [1]),
+        }
+    }
+
+    pub fn storage_key_digest(env: Env, namespace: u32, value: BytesN<32>) -> BytesN<32> {
+        env.crypto().sha256(
+            &(Symbol::new(&env, "rampspec_storage_key"), namespace, value).to_xdr(&env),
+        ).to_bytes()
+    }
+
+    pub fn upgrade_authorization_digest(env: Env, new_wasm_hash: BytesN<32>) -> Result<BytesN<32>, ContractError> {
+        let admin = storage::admin(&env)?;
+        Ok(env.crypto().sha256(
+            &(Symbol::new(&env, "upgrade_authorization"), env.current_contract_address(), admin, new_wasm_hash).to_xdr(&env),
+        ).to_bytes())
     }
 
     #[must_use]

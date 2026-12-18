@@ -94,6 +94,40 @@ fn validate_text(value: &String, max_length: u32) -> Result<(), WebAuthError> {
     Ok(())
 }
 
+fn validate_domain(value: &String) -> Result<(), WebAuthError> {
+    validate_text(value, 253)?;
+    let bytes = value.to_bytes();
+    let mut label_len = 0u32;
+    for byte in bytes.iter() {
+        if byte == b'.' {
+            if label_len == 0 || label_len > 63 {
+                return Err(WebAuthError::MalformedArgument);
+            }
+            label_len = 0;
+        } else {
+            label_len = label_len.saturating_add(1);
+        }
+    }
+    if label_len == 0 || label_len > 63 {
+        return Err(WebAuthError::MalformedArgument);
+    }
+    Ok(())
+}
+
+fn validate_nonce(value: &String) -> Result<(), WebAuthError> {
+    validate_text(value, 128)?;
+    let bytes = value.to_bytes();
+    if bytes.get(0).map(|b| b.is_ascii_whitespace()).unwrap_or(true)
+        || bytes
+            .get(bytes.len().saturating_sub(1))
+            .map(|b| b.is_ascii_whitespace())
+            .unwrap_or(true)
+    {
+        return Err(WebAuthError::MalformedArgument);
+    }
+    Ok(())
+}
+
 fn validate_address(value: &String, prefix: u8) -> Result<(), WebAuthError> {
     let bytes = value.to_bytes();
     if bytes.len() != 56 || bytes.get(0).unwrap() != prefix {
@@ -134,15 +168,15 @@ fn parse_args(env: &Env, args: &Map<Symbol, String>) -> Result<ParsedArgs, WebAu
 
     validate_address(&account, b'C')?;
     validate_address(&server, b'G')?;
-    validate_text(&home_domain, 253)?;
-    validate_text(&web_auth_domain, 253)?;
-    validate_text(&nonce, 128)?;
+    validate_domain(&home_domain)?;
+    validate_domain(&web_auth_domain)?;
+    validate_nonce(&nonce)?;
 
     if client_domain.is_some() != client_domain_account.is_some() {
         return Err(WebAuthError::MalformedArgument);
     }
     if let Some(domain) = client_domain {
-        validate_text(&domain, 253)?;
+        validate_domain(&domain)?;
     }
     if let Some(domain_account) = &client_domain_account {
         validate_address(domain_account, b'G')?;

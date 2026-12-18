@@ -1,6 +1,6 @@
 #![no_std]
 
-use soroban_sdk::{Address, BytesN, contracterror, contracttype};
+use soroban_sdk::{Address, BytesN, Vec, contracterror, contracttype};
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const STORAGE_LAYOUT_VERSION: u32 = 1;
@@ -112,6 +112,32 @@ pub struct AttestorRecord {
 }
 
 #[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InitializationManifest {
+    pub schema_version: u32,
+    pub storage_layout_version: u32,
+    pub manifest_hash: BytesN<32>,
+    pub committed_ledger: u32,
+    pub committed_by: Address,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EvidenceBatchResult {
+    pub id: BytesN<32>,
+    pub evidence: Option<EvidenceRecord>,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StorageKeyCompatibility {
+    pub schema_version: u32,
+    pub storage_layout_version: u32,
+    pub key_version: u32,
+    pub supported_key_versions: Vec<u32>,
+}
+
+#[contracttype]
 #[derive(Clone)]
 pub enum InstanceKeyV1 {
     Admin,
@@ -119,6 +145,7 @@ pub enum InstanceKeyV1 {
     Paused,
     SchemaVersion,
     CurrentWasmHash,
+    InitializationManifest,
 }
 
 #[contracttype]
