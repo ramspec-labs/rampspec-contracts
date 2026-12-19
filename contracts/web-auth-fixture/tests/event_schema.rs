@@ -1,7 +1,7 @@
 use soroban_sdk::{
-    address_payload::AddressPayload,
-    testutils::{Address as _, Ledger as _},
     Address, BytesN, Env, String, Symbol,
+    address_payload::AddressPayload,
+    testutils::{Address as _, Events as _, Ledger as _},
 };
 use web_auth_fixture::{FixtureMode, WebAuthError, WebAuthFixture, WebAuthFixtureClient};
 
@@ -59,12 +59,11 @@ fn successful_events_omit_the_raw_nonce() {
 fn rejected_verify_emits_nothing_and_hides_input() {
     let (env, contract_id, account, server) = setup(FixtureMode::Reject);
     let client = WebAuthFixtureClient::new(&env, &contract_id);
-    let before = env.events().all().events().len();
     assert_eq!(
         client.try_web_auth_verify(&args(&env, &account, &server, RAW_NONCE)),
         Err(Ok(WebAuthError::Rejected))
     );
-    assert_eq!(env.events().all().events().len(), before);
+    assert_eq!(env.events().all().events().len(), 0);
     assert!(!format!("{:?}", env.events().all()).contains(RAW_NONCE));
 }
 
