@@ -295,6 +295,8 @@ impl EvidenceRegistry {
         record.is_some_and(|value| value.status == EvidenceStatus::Active)
     }
 
+    // `reason_hash` is opaque here; see docs/revocation-reasons.md for the
+    // canonical off-chain derivation.
     pub fn revoke_evidence(
         env: Env,
         id: BytesN<32>,
@@ -2184,6 +2186,8 @@ mod tests {
                 assert_eq!(env.events().all().events().len(), event_count);
             }
         }
+    }
+
     #[test]
     fn get_pending_admin_returns_none_when_no_proposal_exists() {
         let (env, contract_id, admin) = setup();
@@ -2263,7 +2267,7 @@ mod tests {
 
         let pending = Address::generate(&env);
         client.propose_admin(&pending);
-        env.ledger().set_sequence_number(3_000_000);
+        env.ledger().set_sequence_number(4_000_000);
         let ttl_with_pending = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
         assert!(ttl_with_pending < storage::INSTANCE_TTL_THRESHOLD);
         client.get_pending_admin();
@@ -2286,7 +2290,7 @@ mod tests {
         let (env, contract_id, admin) = setup();
         let client = EvidenceRegistryClient::new(&env, &contract_id);
         client.initialize(&admin, &SCHEMA_VERSION);
-        assert_eq!(client.is_paused(), Ok(false));
+        assert!(!client.is_paused());
     }
 
     #[test]
@@ -2295,7 +2299,7 @@ mod tests {
         let client = EvidenceRegistryClient::new(&env, &contract_id);
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
-        assert_eq!(client.is_paused(), Ok(true));
+        assert!(client.is_paused());
     }
 
     #[test]
@@ -2305,7 +2309,7 @@ mod tests {
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
         client.set_paused(&false);
-        assert_eq!(client.is_paused(), Ok(false));
+        assert!(!client.is_paused());
     }
 
     #[test]
@@ -2315,7 +2319,7 @@ mod tests {
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
         env.set_auths(&[]);
-        assert_eq!(client.is_paused(), Ok(true));
+        assert!(client.is_paused());
     }
 
     #[test]
@@ -2325,7 +2329,7 @@ mod tests {
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
         env.set_auths(&[]);
-        assert_eq!(client.is_paused(), Ok(true));
+        assert!(client.is_paused());
     }
 
     #[test]

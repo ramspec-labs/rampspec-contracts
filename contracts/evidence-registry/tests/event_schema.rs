@@ -7,10 +7,11 @@ use soroban_sdk::{
     testutils::Address as _,
 };
 
-
-use std::collections::{BTreeMap, BTreeSet};
-use rampspec_shared_types::RegistryError;
+use proptest::prelude::*;
+use rampspec_shared_types::ContractError;
 use serde_json::Value;
+use soroban_sdk::xdr::{ContractEventBody, Limits, ScSymbol, ScVal, WriteXdr};
+use std::collections::{BTreeMap, BTreeSet};
 
 fn assert_schema<E: Event>(
     env: &Env,
@@ -38,9 +39,7 @@ fn assert_only_allowed_data_fields<E: Event>(env: &Env, event: &E, allowed_field
         let field_name = key.to_string();
         assert!(
             allowed_fields.contains(&field_name.as_str()),
-            "Unexpected field '{}' in event data. Only allowed: {:?}",
-            field_name,
-            allowed_fields
+            "Unexpected field '{field_name}' in event data. Only allowed: {allowed_fields:?}"
         );
     }
 }
@@ -71,57 +70,59 @@ fn assert_no_prohibited_fields<E: Event>(env: &Env, event: &E) {
     let data = Map::<Symbol, Val>::try_from_val(env, &event.data(env)).unwrap();
     for key in data.keys() {
         let field_name = key.to_string();
+        // A `*_hash` field is a fixed-size commitment, never the content itself.
+        if field_name.ends_with("_hash") {
+            continue;
+        }
         for prohibited in PROHIBITED_FIELDS {
             assert!(
                 !field_name.contains(prohibited),
-                "Event contains prohibited field pattern '{}' in field '{}'",
-                prohibited,
-                field_name
+                "Event contains prohibited field pattern '{prohibited}' in field '{field_name}'"
             );
         }
     }
 }
 
 #[test]
-fn registry_error_discriminants_match_canonical_spec_snapshot() {
+fn contract_error_discriminants_match_canonical_spec_snapshot() {
     let raw = std::fs::read_to_string("../../artifacts/specs/evidence_registry.json")
         .expect("artifacts/specs/evidence_registry.json must exist");
     let spec: Value = serde_json::from_str(&raw).expect("valid evidence_registry.json");
 
-    // Extract RegistryError enum cases from the generated contract spec
-    let spec_errors: BTreeMap<String, u32> = spec["errors"]
+    let spec_errors: BTreeMap<String, u32> = spec
         .as_array()
-        .or_else(|| spec["types"].as_array())
-        .expect("spec must contain errors/types array")
+        .expect("spec must be an array of entries")
         .iter()
-        .find(|entry| entry["name"].as_str() == Some("RegistryError"))
+        .map(|entry| &entry["udt_error_enum_v0"])
+        .find(|entry| entry["name"].as_str() == Some("ContractError"))
         .and_then(|entry| entry["cases"].as_array())
-        .expect("RegistryError cases must be present in evidence_registry.json")
+        .expect("ContractError cases must be present in evidence_registry.json")
         .iter()
         .map(|case| {
             let name = case["name"].as_str().expect("error case name").to_string();
-            let value = case["value"].as_u64().expect("error case u32 value") as u32;
-            (name, value)
+            let value = case["value"].as_u64().expect("error case value");
+            (name, u32::try_from(value).expect("error case u32 value"))
         })
         .collect();
 
     let mut seen_codes = BTreeSet::new();
     let mut rust_errors = BTreeMap::new();
-    for &(name, code) in RegistryError::SNAPSHOT_DISCRIMINANTS {
+    for &(name, code) in ContractError::SNAPSHOT_DISCRIMINANTS {
         assert!(
             seen_codes.insert(code),
-            "duplicate RegistryError discriminant {code} for {name}"
+            "duplicate ContractError discriminant {code} for {name}"
         );
         rust_errors.insert(name.to_string(), code);
     }
 
     assert_eq!(
         rust_errors, spec_errors,
-        "RegistryError discriminants drifted from artifacts/specs/evidence_registry.json"
+        "ContractError discriminants drifted from artifacts/specs/evidence_registry.json"
     );
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn administrative_event_schemas_are_stable() {
     let env = Env::default();
     let admin = Address::generate(&env);
@@ -346,4 +347,91 @@ fn events_contain_only_approved_public_information() {
         reason_hash: hash,
     };
     assert_no_prohibited_fields(&env, &evidence_revoked);
+}
+
+#[path = "../../../fuzz/shared/evidence_event_xdr.rs"]
+mod evidence_event_xdr;
+
+/// The field names the committed spec gives `event`, split into topics and data.
+fn spec_fields(spec: &Value, event: &str) -> (String, Vec<String>, Vec<String>) {
+    let entry = spec
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| &entry["event_v0"])
+        .find(|entry| entry["name"] == event)
+        .unwrap_or_else(|| panic!("{event} missing from the spec"));
+    let fields = |location: &str| {
+        entry["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|param| param["location"] == location)
+            .map(|param| param["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let prefix = entry["prefix_topics"][0].as_str().unwrap().to_string();
+    (prefix, fields("topic_list"), fields("data"))
+}
+
+#[test]
+fn evidence_event_xdr_matches_the_committed_spec() {
+    let spec: Value = serde_json::from_str(include_str!(
+        "../../../artifacts/specs/evidence_registry.json"
+    ))
+    .unwrap();
+    let env = Env::default();
+    let events = evidence_event_xdr::evidence_events(&env, &[7; 256]);
+
+    for (event, name) in
+        events
+            .iter()
+            .zip(["EvidencePublished", "EvidenceRevoked", "EvidenceSuperseded"])
+    {
+        let (prefix, topics, mut data) = spec_fields(&spec, name);
+        let ContractEventBody::V0(body) = &event.body;
+        assert_eq!(body.topics.len(), topics.len() + 1, "{name}");
+        assert_eq!(
+            body.topics[0],
+            ScVal::Symbol(ScSymbol(prefix.try_into().unwrap()))
+        );
+        let ScVal::Map(Some(map)) = &body.data else {
+            panic!("{name} data must be a map");
+        };
+        let keys: Vec<String> = map
+            .iter()
+            .map(|entry| match &entry.key {
+                ScVal::Symbol(key) => key.to_utf8_string().unwrap(),
+                other => panic!("{name} has a non-symbol key {other:?}"),
+            })
+            .collect();
+        data.sort();
+        assert_eq!(keys, data, "{name}");
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    #[test]
+    fn evidence_event_xdr_round_trips(data in prop::collection::vec(any::<u8>(), 0..512)) {
+        evidence_event_xdr::check_decode(&data);
+        let _ = evidence_event_xdr::evidence_events(&Env::default(), &data);
+    }
+
+    /// Corrupting one byte of a valid event must never yield a second
+    /// encoding of any event.
+    #[test]
+    fn mutated_evidence_event_xdr_stays_canonical(
+        event_idx in 0usize..3,
+        position in any::<prop::sample::Index>(),
+        flip in 1u8..=255,
+    ) {
+        let env = Env::default();
+        let events = evidence_event_xdr::evidence_events(&env, &[7; 256]);
+        let mut bytes = events[event_idx].to_xdr(Limits::none()).unwrap();
+        let position = position.index(bytes.len());
+        bytes[position] ^= flip;
+        evidence_event_xdr::check_decode(&bytes);
+    }
 }

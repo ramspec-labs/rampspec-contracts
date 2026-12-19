@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "hashAlgorithm": "sha256",
+  "domain": "rampspec-revocation-reason-v1",
+  "domainHex": "72616d70737065632d7265766f636174696f6e2d726561736f6e2d7631",
+  "reasonEncoding": "utf-8, hashed exactly as given",
+  "maxReasonBytes": 256,
+  "vectors": [
+    {
+      "name": "reason-code",
+      "reason": "report-withdrawn",
+      "reasonUtf8Hex": "7265706f72742d77697468647261776e",
+      "commitmentHex": "c0318861d98ea51ea87fdd1d80eb9fd903f9311087ea0d730d8b19a607c83dbb"
+    },
+    {
+      "name": "single-byte",
+      "reason": "x",
+      "reasonUtf8Hex": "78",
+      "commitmentHex": "422777836a9479353157ab6cdb3d660d3e87ca17f8fc0534a92392b5539c475f"
+    },
+    {
+      "name": "sentence-with-spaces",
+      "reason": "Superseding suite found a false positive.",
+      "reasonUtf8Hex": "5375706572736564696e6720737569746520666f756e6420612066616c736520706f7369746976652e",
+      "commitmentHex": "61bdd3dacd480968922c542b4ceee6a7434780252e9d82ded6fae3a93497b3da"
+    },
+    {
+      "name": "case-is-significant",
+      "reason": "Report-Withdrawn",
+      "reasonUtf8Hex": "5265706f72742d57697468647261776e",
+      "commitmentHex": "7a7e809de77c975d2696bf23a26d854f1748520451e59816a02a357624f6bfb8"
+    },
+    {
+      "name": "trailing-space-is-significant",
+      "reason": "report-withdrawn ",
+      "reasonUtf8Hex": "7265706f72742d77697468647261776e20",
+      "commitmentHex": "a1261ed9cc295627386011c4c034dc6e64c671b98a8cdd8b95f14a76961749b3"
+    },
+    {
+      "name": "non-ascii-nfc",
+      "reason": "r\u00e9voqu\u00e9",
+      "reasonUtf8Hex": "72c3a9766f7175c3a9",
+      "commitmentHex": "306aec5f37f665071db599ade84032ab05a30f080de8246aabff61826ac3db6c"
+    },
+    {
+      "name": "non-ascii-nfd",
+      "reason": "re\u0301voque\u0301",
+      "reasonUtf8Hex": "7265cc81766f717565cc81",
+      "commitmentHex": "4b09cf74e9ef238ed708ec4a8de178c0952e97ff47382ea34baa110820ef0b58"
+    },
+    {
+      "name": "maximum-length",
+      "reason": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "reasonUtf8Hex": "61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "commitmentHex": "0416b4f32b374f807e8bbd578e004d896c610c93ae53a4f977bb91eda244120c"
+    },
+    {
+      "name": "maximum-length-multibyte",
+      "reason": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+      "reasonUtf8Hex": "c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9",
+      "commitmentHex": "1cf7354c18a77be86d5fe1e4aaeef11120e81fe7fc1bd7992f0f2d7f0adfde52"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "empty",
+      "reasonUtf8Hex": ""
+    },
+    {
+      "name": "one-byte-too-long",
+      "reasonUtf8Hex": "6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161"
+    },
+    {
+      "name": "multibyte-too-long",
+      "reasonUtf8Hex": "c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9"
+    },
+    {
+      "name": "newline",
+      "reasonUtf8Hex": "7265706f72740a77697468647261776e"
+    },
+    {
+      "name": "nul",
+      "reasonUtf8Hex": "7265706f727400"
+    },
+    {
+      "name": "delete",
+      "reasonUtf8Hex": "7265706f72747f"
+    },
+    {
+      "name": "c1-control",
+      "reasonUtf8Hex": "7265706f7274c285"
+    },
+    {
+      "name": "line-separator",
+      "reasonUtf8Hex": "7265706f7274e280a8"
+    }
+  ]
+}

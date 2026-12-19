@@ -6,6 +6,8 @@ This directory contains minimized, reviewed fuzz inputs that have been accepted 
 
 ```
 regression-fixtures/
+├── evidence_event_xdr/
+│   └── [descriptive-name].bin
 ├── decode_evidence/
 │   └── [descriptive-name].bin
 ├── evidence_id_encoding/

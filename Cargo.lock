@@ -734,6 +734,7 @@ dependencies = [
  "serde",
  "serde_json",
  "soroban-sdk",
+ "web-auth-fixture",
 ]
 
 [[package]]
@@ -1336,6 +1337,7 @@ dependencies = [
 name = "rampspec-test-support"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "soroban-sdk",
 ]
 

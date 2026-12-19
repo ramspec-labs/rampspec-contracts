@@ -1,9 +1,15 @@
 #![no_std]
-#![allow(clippy::missing_errors_doc, clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::fn_params_excessive_bools, clippy::must_use_candidate)]
+#![allow(
+    clippy::missing_errors_doc,
+    clippy::needless_pass_by_value,
+    clippy::too_many_arguments,
+    clippy::fn_params_excessive_bools,
+    clippy::must_use_candidate
+)]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, Address, BytesN, Env, Map,
-    String, Symbol,
+    Address, BytesN, Env, Map, String, Symbol, contract, contracterror, contractevent,
+    contractimpl, contracttype,
 };
 
 pub const SEP_45_VERSION: &str = "0.1.1";
@@ -720,29 +726,30 @@ mod tests {
         let client = WebAuthFixtureClient::new(&env, &contract_id);
         assert_eq!(client.config_generation(), 1);
 
-        let before = env.events().all().events().len();
+        // `events().all()` reports the most recent invocation, so each check
+        // runs immediately after the call it describes.
         client.configure(
             &FixtureMode::Accept,
             &(CURRENT_LEDGER - 1),
             &(CURRENT_LEDGER + 1),
         );
+        assert_eq!(env.events().all().events().len(), 0);
         assert_eq!(client.config_generation(), 1);
-        assert_eq!(env.events().all().events().len(), before);
 
         assert_eq!(
             client.try_configure(&FixtureMode::Accept, &5, &1),
             Err(Ok(WebAuthError::InvalidTimeWindow))
         );
+        assert_eq!(env.events().all().events().len(), 0);
         assert_eq!(client.config_generation(), 1);
-        assert_eq!(env.events().all().events().len(), before);
 
         client.configure(
             &FixtureMode::Reject,
             &(CURRENT_LEDGER - 1),
             &(CURRENT_LEDGER + 1),
         );
+        assert_eq!(env.events().all().events().len(), 1);
         assert_eq!(client.config_generation(), 2);
-        assert_eq!(env.events().all().events().len(), before + 1);
     }
 
     #[test]
@@ -750,13 +757,12 @@ mod tests {
         let (env, contract_id, account, server) = setup(FixtureMode::Accept);
         let client = WebAuthFixtureClient::new(&env, &contract_id);
         let nonce = String::from_str(&env, "missing-nonce");
-        let before = env.events().all().events().len();
         assert_eq!(
             client.try_reset_nonce(&nonce),
             Err(Ok(WebAuthError::UnknownNonce))
         );
+        assert_eq!(env.events().all().events().len(), 0);
         assert!(!client.is_nonce_consumed(&nonce));
-        assert_eq!(env.events().all().events().len(), before);
         assert_eq!(client.config_generation(), 1);
 
         client.web_auth_verify(&args(&env, &account, &server, None, "once"));
@@ -1020,8 +1026,11 @@ pub fn evaluate_fixture_auth(
     Ok(())
 }
 
-
 /// Exact SEP-45 allowlisted keys.
+// Not yet wired into `parse_args`: enabling strict key validation changes which
+// requests are rejected and needs its own reviewed change. Kept so that work is
+// not lost, and allowed here so `clippy -D warnings` stays green.
+#[allow(dead_code)]
 fn is_allowed_web_auth_key(env: &Env, key: &Symbol) -> bool {
     *key == Symbol::new(env, "account")
         || *key == Symbol::new(env, "home_domain")
@@ -1032,6 +1041,7 @@ fn is_allowed_web_auth_key(env: &Env, key: &Symbol) -> bool {
         || *key == Symbol::new(env, "client_domain_account")
 }
 
+#[allow(dead_code)]
 fn validate_arg_keys_strict(env: &Env, args: &Map<Symbol, String>) -> Result<(), WebAuthError> {
     // 1. Reject any unknown/misspelled key deterministically before auth or nonce mutation
     for (key, _) in args.iter() {
