@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
+import { asciiCompare, canonicalize, entryKey } from "./spec-canonical.mjs";
 
 const artifactDirectory = resolve(process.argv[2] ?? "artifacts/wasm");
 const outputDirectory = resolve(process.argv[3] ?? "artifacts/specs");
@@ -13,29 +14,6 @@ const contracts = [
 
 function sha256(content) {
   return createHash("sha256").update(content).digest("hex");
-}
-
-function asciiCompare(left, right) {
-  return Buffer.from(left).compare(Buffer.from(right));
-}
-
-function entryKey(entry) {
-  const kind = Object.keys(entry)[0];
-  const value = entry[kind];
-  return `${kind}:${value?.name ?? value?.lib ?? ""}`;
-}
-
-function canonicalize(value) {
-  if (Array.isArray(value)) {
-    return value.map(canonicalize);
-  }
-  if (!value || typeof value !== "object") {
-    return value;
-  }
-  const entries = Object.entries(value)
-    .map(([key, child]) => [key === "type_" ? "type" : key, canonicalize(child)])
-    .sort(([left], [right]) => asciiCompare(left, right));
-  return Object.fromEntries(entries);
 }
 
 async function walk(directory) {

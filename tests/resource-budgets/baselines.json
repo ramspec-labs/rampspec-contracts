@@ -54,6 +54,15 @@
     "with_client_domain": { "cpuMax": 18000000, "memoryMax": 14000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "temporary" },
     "boundary_sized": { "cpuMax": 20000000, "memoryMax": 16000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "temporary" }
   },
+  "wasmSize": {
+    "measuredAtRevision": "7e21eb8508add26f1a5cdfaac09b5d9c478dad98",
+    "regressionTolerancePercent": 5,
+    "contracts": {
+      "evidence_registry.wasm": { "baselineBytes": 19851, "maxBytes": 65536 },
+      "policy_account_fixture.wasm": { "baselineBytes": 23451, "maxBytes": 65536 },
+      "web_auth_fixture.wasm": { "baselineBytes": 8796, "maxBytes": 65536 }
+    }
+  },
   "growthModel": {
     "evidencePersistentEntriesPerPublication": 2,
     "additionalEntriesPerSupersession": 3,

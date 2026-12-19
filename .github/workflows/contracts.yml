@@ -55,6 +55,8 @@ jobs:
       - run: node scripts/prepare-security-review.mjs
       - run: node --test scripts/security-readiness-core.test.mjs
       - run: node --test scripts/release-core.test.mjs
+      - run: node --test scripts/wasm-size-core.test.mjs scripts/xdr-roundtrip-core.test.mjs scripts/abi-migration-core.test.mjs
+      - run: node scripts/verify-abi-migrations.mjs
       - run: node --test scripts/pubnet-decision-core.test.mjs
       - run: node --test scripts/operations-core.test.mjs
       - run: node scripts/verify-security-readiness.mjs --allow-pending
@@ -84,6 +86,8 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           install -m 0755 "$RUNNER_TEMP/stellar" "$HOME/.cargo/bin/stellar"
           stellar --version
+      - run: node scripts/verify-xdr-roundtrip.mjs
+      - run: node scripts/verify-abi-migrations.mjs
       - run: bash scripts/build-reproducible.sh
       - run: bash scripts/build-reproducible.sh artifacts/repeat-wasm
       - run: diff -u artifacts/wasm/checksums.sha256 artifacts/repeat-wasm/checksums.sha256
