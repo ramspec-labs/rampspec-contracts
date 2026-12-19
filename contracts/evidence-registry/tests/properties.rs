@@ -3,11 +3,6 @@ use proptest::prelude::*;
 use rampspec_shared_types::{
     ContractError, EvidenceInput, EvidenceStatus, NetworkKind, PersistentKeyV1, SCHEMA_VERSION,
 };
-use soroban_sdk::{
-    Address, BytesN, Env, testutils::Address as _, testutils::Events as _, testutils::Ledger as _,
-    testutils::storage::Persistent as _,
-};
-use std::collections::BTreeMap;
 use rampspec_shared_types::{
     EvidenceInput, NetworkKind, PersistentKeyV1, SCHEMA_VERSION, SUPPORTED_PROTOCOL_BITMAP,
 };
@@ -16,13 +11,17 @@ use rampspec_test_support::{
     evidence_index_op_strategy,
 };
 use soroban_sdk::{
-    Address, BytesN, Env,
+    Address, BytesN, Env, IntoVal,
     testutils::{
         Address as _, Events as _, MockAuth, MockAuthInvoke,
         storage::{Instance as _, Persistent as _},
     },
-    IntoVal,
 };
+use soroban_sdk::{
+    Address, BytesN, Env, testutils::Address as _, testutils::Events as _, testutils::Ledger as _,
+    testutils::storage::Persistent as _,
+};
+use std::collections::BTreeMap;
 const PERSISTENT_TTL_TARGET: u32 = 3_110_400;
 
 fn setup() -> (Env, Address, Address, Address) {

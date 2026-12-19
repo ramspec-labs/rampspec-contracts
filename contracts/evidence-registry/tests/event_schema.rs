@@ -7,10 +7,9 @@ use soroban_sdk::{
     testutils::Address as _,
 };
 
-
-use std::collections::{BTreeMap, BTreeSet};
 use rampspec_shared_types::RegistryError;
 use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn assert_schema<E: Event>(
     env: &Env,

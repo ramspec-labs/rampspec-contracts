@@ -15,6 +15,7 @@ soroban-sdk.workspace = true
 [dev-dependencies]
 proptest = "=1.11.0"
 rampspec-test-support = { path = "../../crates/test-support" }
+serde_json = "=1.0.151"
 soroban-sdk = { workspace = true, features = ["hazmat-address", "testutils"] }
 
 [lints]

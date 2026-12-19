@@ -12,9 +12,14 @@ regression-fixtures/
 │   └── [descriptive-name].bin
 ├── upgrade_inputs/
 │   └── [descriptive-name].bin
-└── registry_transitions/
+├── registry_transitions/
+│   └── [descriptive-name].bin
+└── web_auth_arguments/
     └── [descriptive-name].bin
 ```
+
+Inputs under `web_auth_arguments/` are replayed by
+`cargo test -p web-auth-fixture --test argument_decoding`.
 
 ## Adding a Regression Fixture
 

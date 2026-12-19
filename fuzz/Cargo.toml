@@ -12,7 +12,8 @@ evidence-registry = { path = "../contracts/evidence-registry" }
 libfuzzer-sys = "=0.4.13"
 policy-account-fixture = { path = "../contracts/policy-account-fixture" }
 rampspec-shared-types = { path = "../crates/shared-types" }
-soroban-sdk = { version = "=27.0.0", features = ["testutils"] }
+soroban-sdk = { version = "=27.0.0", features = ["hazmat-address", "testutils"] }
+web-auth-fixture = { path = "../contracts/web-auth-fixture" }
 
 [[bin]]
 name = "decode_evidence"
@@ -45,6 +46,13 @@ bench = false
 [[bin]]
 name = "upgrade_inputs"
 path = "fuzz_targets/upgrade_inputs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "web_auth_arguments"
+path = "fuzz_targets/web_auth_arguments.rs"
 test = false
 doc = false
 bench = false

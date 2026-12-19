@@ -1336,6 +1336,7 @@ dependencies = [
 name = "rampspec-test-support"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "soroban-sdk",
 ]
 
@@ -2204,6 +2205,7 @@ dependencies = [
  "proptest",
  "rampspec-shared-types",
  "rampspec-test-support",
+ "serde_json",
  "soroban-sdk",
 ]
 

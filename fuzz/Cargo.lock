@@ -1171,6 +1171,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "policy-account-fixture"
+version = "0.1.0"
+dependencies = [
+ "p256",
+ "rampspec-shared-types",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1249,8 +1258,10 @@ version = "0.0.0"
 dependencies = [
  "evidence-registry",
  "libfuzzer-sys",
+ "policy-account-fixture",
  "rampspec-shared-types",
  "soroban-sdk",
+ "web-auth-fixture",
 ]
 
 [[package]]
@@ -2010,6 +2021,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d5a015fe95f3504a94bb1462c717aae75253e39b9dd6c3fb1062c934535c64aa"
 dependencies = [
  "indexmap-nostd",
+]
+
+[[package]]
+name = "web-auth-fixture"
+version = "0.1.0"
+dependencies = [
+ "rampspec-shared-types",
+ "soroban-sdk",
 ]
 
 [[package]]

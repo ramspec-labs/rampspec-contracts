@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "contract": "web-auth-fixture",
+  "enum": "WebAuthError",
+  "policy": "append-only: a published code keeps its name forever and is never reused",
+  "errors": [
+    { "code": 1, "name": "MissingArgument" },
+    { "code": 2, "name": "MalformedArgument" },
+    { "code": 3, "name": "NotInitialized" },
+    { "code": 4, "name": "AlreadyInitialized" },
+    { "code": 5, "name": "InvalidTimeWindow" },
+    { "code": 6, "name": "NotYetValid" },
+    { "code": 7, "name": "Expired" },
+    { "code": 8, "name": "Replay" },
+    { "code": 9, "name": "Rejected" },
+    { "code": 10, "name": "UnknownNonce" }
+  ]
+}
