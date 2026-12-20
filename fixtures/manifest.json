@@ -19,5 +19,17 @@
       "allowedNetworks": ["local", "testnet"],
       "adminRole": "policy-account-fixture-admin"
     }
+  ],
+  "vectorSets": [
+    {
+      "file": "evidence-metadata-vectors.json",
+      "contract": "evidence-registry",
+      "sha256": "9cbdc38bbeebd08627feeee12b6efff571dc973f49f394cabb4cc3984cc7a471"
+    },
+    {
+      "file": "registry-state-vectors.json",
+      "contract": "evidence-registry",
+      "sha256": "f3cb6179e094136cb485d7d25fab90459d9ca7823d025d0d5f127b7bc5338e7c"
+    }
   ]
 }

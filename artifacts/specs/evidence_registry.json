@@ -422,6 +422,20 @@
   {
     "function_v0": {
       "doc": "",
+      "inputs": [],
+      "name": "get_pending_admin",
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
       "inputs": [
         {
           "doc": "",
@@ -466,6 +480,25 @@
       "name": "is_active",
       "outputs": [
         "bool"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [],
+      "name": "is_paused",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": "bool"
+          }
+        }
       ]
     }
   },
@@ -639,6 +672,35 @@
               }
             },
             "ok_type": "void"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Derives the `reason_hash` for `revoke_evidence` from bounded reason text.\\n\\nRead-only: no authorization, storage, TTL change or event. Simulate the\\ncall; submitting it as a transaction would publish the reason text.",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "reason",
+          "type": "string"
+        }
+      ],
+      "name": "revocation_reason_hash",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": {
+              "bytes_n": {
+                "n": 32
+              }
+            }
           }
         }
       ]
@@ -919,6 +981,11 @@
           "doc": "",
           "name": "AdminProposalExpired",
           "value": 16
+        },
+        {
+          "doc": "",
+          "name": "InvalidReason",
+          "value": 19
         }
       ],
       "doc": "",
@@ -1194,6 +1261,56 @@
       ],
       "lib": "",
       "name": "EvidenceRecord"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "Optional SHA-256 digest over the canonical XDR of the complete authorized Context.",
+          "name": "expected_context_digest",
+          "type": {
+            "option": {
+              "value_type": {
+                "bytes_n": {
+                  "n": 32
+                }
+              }
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "max_uses",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "required_contract",
+          "type": {
+            "option": {
+              "value_type": "address"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "required_function",
+          "type": {
+            "option": {
+              "value_type": "symbol"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "version",
+          "type": "u32"
+        }
+      ],
+      "lib": "",
+      "name": "PolicyConfigV2"
     }
   },
   {

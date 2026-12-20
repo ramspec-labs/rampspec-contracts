@@ -9,7 +9,9 @@ mod validation;
 use rampspec_shared_types::{
     AttestorRecord, ContractError, EvidenceInput, EvidenceRecord, EvidenceStatus, SCHEMA_VERSION,
 };
-use soroban_sdk::{Address, BytesN, Env, contract, contractevent, contractimpl};
+use soroban_sdk::{Address, BytesN, Env, String, contract, contractevent, contractimpl};
+
+pub use validation::evidence_metadata_commitment;
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -293,6 +295,14 @@ impl EvidenceRegistry {
             storage::extend_instance_ttl(&env);
         }
         record.is_some_and(|value| value.status == EvidenceStatus::Active)
+    }
+
+    /// Derives the `reason_hash` for `revoke_evidence` from bounded reason text.
+    ///
+    /// Read-only: no authorization, storage, TTL change or event. Simulate the
+    /// call; submitting it as a transaction would publish the reason text.
+    pub fn revocation_reason_hash(env: Env, reason: String) -> Result<BytesN<32>, ContractError> {
+        validation::revocation_reason_hash(&env, &reason)
     }
 
     pub fn revoke_evidence(
@@ -2184,6 +2194,8 @@ mod tests {
                 assert_eq!(env.events().all().events().len(), event_count);
             }
         }
+    }
+
     #[test]
     fn get_pending_admin_returns_none_when_no_proposal_exists() {
         let (env, contract_id, admin) = setup();
@@ -2263,7 +2275,7 @@ mod tests {
 
         let pending = Address::generate(&env);
         client.propose_admin(&pending);
-        env.ledger().set_sequence_number(3_000_000);
+        env.ledger().set_sequence_number(4_000_000);
         let ttl_with_pending = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
         assert!(ttl_with_pending < storage::INSTANCE_TTL_THRESHOLD);
         client.get_pending_admin();
@@ -2286,7 +2298,7 @@ mod tests {
         let (env, contract_id, admin) = setup();
         let client = EvidenceRegistryClient::new(&env, &contract_id);
         client.initialize(&admin, &SCHEMA_VERSION);
-        assert_eq!(client.is_paused(), Ok(false));
+        assert!(!client.is_paused());
     }
 
     #[test]
@@ -2295,7 +2307,7 @@ mod tests {
         let client = EvidenceRegistryClient::new(&env, &contract_id);
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
-        assert_eq!(client.is_paused(), Ok(true));
+        assert!(client.is_paused());
     }
 
     #[test]
@@ -2305,7 +2317,7 @@ mod tests {
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
         client.set_paused(&false);
-        assert_eq!(client.is_paused(), Ok(false));
+        assert!(!client.is_paused());
     }
 
     #[test]
@@ -2315,7 +2327,7 @@ mod tests {
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
         env.set_auths(&[]);
-        assert_eq!(client.is_paused(), Ok(true));
+        assert!(client.is_paused());
     }
 
     #[test]
@@ -2325,7 +2337,7 @@ mod tests {
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
         env.set_auths(&[]);
-        assert_eq!(client.is_paused(), Ok(true));
+        assert!(client.is_paused());
     }
 
     #[test]

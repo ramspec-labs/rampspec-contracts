@@ -3,12 +3,12 @@
   "contracts": {
     "evidence-registry": {
       "json": "evidence_registry.json",
-      "jsonSha256": "bdd4826893b8c637e22c8d595a1ab60b2ae239d65e9695fb4b11539a23eecf24",
-      "sourceSha256": "881156977613a6eb69d0b192dcbfaab0564c3ec0f04af4cf777645ebc8ca3a1c",
+      "jsonSha256": "276e4f7e2cdafa6416e88047ed3b998098000f08a294cbf95ba9183a1e3f9f90",
+      "sourceSha256": "c38d5be6616b44774ed4495c2fc83030b3d5a218b8f58003f7b680c96f6d64ad",
       "wasm": "evidence_registry.wasm",
-      "wasmSha256": "47ce4af632282bd2f13c580f06842328efd476c2d9c4828c450097bcb2b7bb4d",
+      "wasmSha256": "39f6a0f198517d99c4f4a1b03261c85f7dec8aba9b03abe80895e7e14da889ca",
       "xdr": "evidence_registry.xdr-base64",
-      "xdrSha256": "0e1f349e46082ebe6c0cbabbe7cabf535427e4dfa276750c29153ab7be61a2cd"
+      "xdrSha256": "fd0c9ca356dfc1ffb73658ffd8f41c46bb1c9f221568d73f8e4e708f7df661ff"
     },
     "policy-account-fixture": {
       "json": "policy_account_fixture.json",

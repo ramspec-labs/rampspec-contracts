@@ -61,7 +61,8 @@ export const ContractError = {
   13: {message:"InvalidSupersession"},
   14: {message:"AdminProposalMissing"},
   15: {message:"UpgradeNotAllowed"},
-  16: {message:"AdminProposalExpired"}
+  16: {message:"AdminProposalExpired"},
+  19: {message:"InvalidReason"}
 }
 
 
@@ -115,6 +116,18 @@ export interface EvidenceRecord {
 
 export type EvidenceStatus = {tag: "Active", values: void} | {tag: "Superseded", values: void} | {tag: "Revoked", values: void};
 
+
+export interface PolicyConfigV2 {
+  /**
+ * Optional SHA-256 digest over the canonical XDR of the complete authorized Context.
+ */
+expected_context_digest: Option<Buffer>;
+  max_uses: u32;
+  required_contract: Option<string>;
+  required_function: Option<string>;
+  version: u32;
+}
+
 export type PersistentKeyV1 = {tag: "Attestor", values: readonly [string]} | {tag: "Evidence", values: readonly [Buffer]} | {tag: "ActiveReport", values: readonly [string, Buffer, NetworkKind]} | {tag: "SupersededBy", values: readonly [Buffer]};
 
 export interface Client {
@@ -127,6 +140,11 @@ export interface Client {
    * Construct and simulate a is_active transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    */
   is_active: ({id}: {id: Buffer}, options?: MethodOptions) => Promise<AssembledTransaction<boolean>>
+
+  /**
+   * Construct and simulate a is_paused transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   */
+  is_paused: (options?: MethodOptions) => Promise<AssembledTransaction<Result<boolean>>>
 
   /**
    * Construct and simulate a initialize transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
@@ -174,6 +192,11 @@ export interface Client {
   publish_evidence: ({input}: {input: EvidenceInput}, options?: MethodOptions) => Promise<AssembledTransaction<Result<Buffer>>>
 
   /**
+   * Construct and simulate a get_pending_admin transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   */
+  get_pending_admin: (options?: MethodOptions) => Promise<AssembledTransaction<Option<string>>>
+
+  /**
    * Construct and simulate a maintain_attestor transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    */
   maintain_attestor: ({attestor}: {attestor: string}, options?: MethodOptions) => Promise<AssembledTransaction<Result<void>>>
@@ -202,6 +225,15 @@ export interface Client {
    * Construct and simulate a cancel_admin_transfer transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    */
   cancel_admin_transfer: (options?: MethodOptions) => Promise<AssembledTransaction<Result<void>>>
+
+  /**
+   * Construct and simulate a revocation_reason_hash transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Derives the `reason_hash` for `revoke_evidence` from bounded reason text.
+   * 
+   * Read-only: no authorization, storage, TTL change or event. Simulate the
+   * call; submitting it as a transaction would publish the reason text.
+   */
+  revocation_reason_hash: ({reason}: {reason: string}, options?: MethodOptions) => Promise<AssembledTransaction<Result<Buffer>>>
 
   /**
    * Construct and simulate a maintain_supersession_chain transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
@@ -236,6 +268,7 @@ export class Client extends ContractClient {
         "AAAAAAAAAAAAAAAHdXBncmFkZQAAAAABAAAAAAAAAA1uZXdfd2FzbV9oYXNoAAAAAAAD7gAAACAAAAABAAAD6QAAAAIAAAfQAAAADUNvbnRyYWN0RXJyb3IAAAA=",
         "AAAABQAAAAAAAAAAAAAAEUV2aWRlbmNlUHVibGlzaGVkAAAAAAAAAQAAABJldmlkZW5jZV9wdWJsaXNoZWQAAAAAAAUAAAAAAAAAAmlkAAAAAAPuAAAAIAAAAAEAAAAAAAAACXB1Ymxpc2hlcgAAAAAAABMAAAABAAAAAAAAAAtyZXBvcnRfaGFzaAAAAAPuAAAAIAAAAAAAAAAAAAAAC3RhcmdldF9oYXNoAAAAA+4AAAAgAAAAAAAAAAAAAAAKc3VpdGVfaGFzaAAAAAAD7gAAACAAAAAAAAAAAg==",
         "AAAAAAAAAAAAAAAJaXNfYWN0aXZlAAAAAAAAAQAAAAAAAAACaWQAAAAAA+4AAAAgAAAAAQAAAAE=",
+        "AAAAAAAAAAAAAAAJaXNfcGF1c2VkAAAAAAAAAAAAAAEAAAPpAAAAAQAAB9AAAAANQ29udHJhY3RFcnJvcgAAAA==",
         "AAAABQAAAAAAAAAAAAAAEkV2aWRlbmNlU3VwZXJzZWRlZAAAAAAAAQAAABNldmlkZW5jZV9zdXBlcnNlZGVkAAAAAAMAAAAAAAAABm9sZF9pZAAAAAAD7gAAACAAAAABAAAAAAAAAAZuZXdfaWQAAAAAA+4AAAAgAAAAAQAAAAAAAAAKYXV0aG9yaXplcgAAAAAAEwAAAAAAAAAC",
         "AAAAAAAAAAAAAAAKaW5pdGlhbGl6ZQAAAAAAAgAAAAAAAAAFYWRtaW4AAAAAAAATAAAAAAAAAA5zY2hlbWFfdmVyc2lvbgAAAAAABAAAAAEAAAPpAAAAAgAAB9AAAAANQ29udHJhY3RFcnJvcgAAAA==",
         "AAAAAAAAAAAAAAAKc2V0X3BhdXNlZAAAAAAAAQAAAAAAAAAGcGF1c2VkAAAAAAABAAAAAQAAA+kAAAACAAAH0AAAAA1Db250cmFjdEVycm9yAAAA",
@@ -247,20 +280,23 @@ export class Client extends ContractClient {
         "AAAAAAAAAAAAAAAOc2NoZW1hX3ZlcnNpb24AAAAAAAAAAAABAAAD6QAAAAQAAAfQAAAADUNvbnRyYWN0RXJyb3IAAAA=",
         "AAAAAAAAAAAAAAAPcmV2b2tlX2V2aWRlbmNlAAAAAAMAAAAAAAAAAmlkAAAAAAPuAAAAIAAAAAAAAAALcmVhc29uX2hhc2gAAAAD7gAAACAAAAAAAAAAB3Jldm9rZXIAAAAAEwAAAAEAAAPpAAAAAgAAB9AAAAANQ29udHJhY3RFcnJvcgAAAA==",
         "AAAAAAAAAAAAAAAQcHVibGlzaF9ldmlkZW5jZQAAAAEAAAAAAAAABWlucHV0AAAAAAAH0AAAAA1FdmlkZW5jZUlucHV0AAAAAAAAAQAAA+kAAAPuAAAAIAAAB9AAAAANQ29udHJhY3RFcnJvcgAAAA==",
+        "AAAAAAAAAAAAAAARZ2V0X3BlbmRpbmdfYWRtaW4AAAAAAAAAAAAAAQAAA+gAAAAT",
         "AAAAAAAAAAAAAAARbWFpbnRhaW5fYXR0ZXN0b3IAAAAAAAABAAAAAAAAAAhhdHRlc3RvcgAAABMAAAABAAAD6QAAAAIAAAfQAAAADUNvbnRyYWN0RXJyb3IAAAA=",
         "AAAAAAAAAAAAAAARbWFpbnRhaW5fZXZpZGVuY2UAAAAAAAABAAAAAAAAAAJpZAAAAAAD7gAAACAAAAABAAAD6QAAAAIAAAfQAAAADUNvbnRyYWN0RXJyb3IAAAA=",
         "AAAAAAAAAAAAAAARcmVnaXN0ZXJfYXR0ZXN0b3IAAAAAAAACAAAAAAAAAAhhdHRlc3RvcgAAABMAAAAAAAAADW1ldGFkYXRhX2hhc2gAAAAAAAPuAAAAIAAAAAEAAAPpAAAAAgAAB9AAAAANQ29udHJhY3RFcnJvcgAAAA==",
         "AAAAAAAAAAAAAAASc3VwZXJzZWRlX2V2aWRlbmNlAAAAAAADAAAAAAAAAAZvbGRfaWQAAAAAA+4AAAAgAAAAAAAAAAtyZXBsYWNlbWVudAAAAAfQAAAADUV2aWRlbmNlSW5wdXQAAAAAAAAAAAAACmF1dGhvcml6ZXIAAAAAABMAAAABAAAD6QAAA+4AAAAgAAAH0AAAAA1Db250cmFjdEVycm9yAAAA",
         "AAAAAAAAAAAAAAAUc2V0X2F0dGVzdG9yX2VuYWJsZWQAAAACAAAAAAAAAAhhdHRlc3RvcgAAABMAAAAAAAAAB2VuYWJsZWQAAAAAAQAAAAEAAAPpAAAAAgAAB9AAAAANQ29udHJhY3RFcnJvcgAAAA==",
         "AAAAAAAAAAAAAAAVY2FuY2VsX2FkbWluX3RyYW5zZmVyAAAAAAAAAAAAAAEAAAPpAAAAAgAAB9AAAAANQ29udHJhY3RFcnJvcgAAAA==",
+        "AAAAAAAAANZEZXJpdmVzIHRoZSBgcmVhc29uX2hhc2hgIGZvciBgcmV2b2tlX2V2aWRlbmNlYCBmcm9tIGJvdW5kZWQgcmVhc29uIHRleHQuCgpSZWFkLW9ubHk6IG5vIGF1dGhvcml6YXRpb24sIHN0b3JhZ2UsIFRUTCBjaGFuZ2Ugb3IgZXZlbnQuIFNpbXVsYXRlIHRoZQpjYWxsOyBzdWJtaXR0aW5nIGl0IGFzIGEgdHJhbnNhY3Rpb24gd291bGQgcHVibGlzaCB0aGUgcmVhc29uIHRleHQuAAAAAAAWcmV2b2NhdGlvbl9yZWFzb25faGFzaAAAAAAAAQAAAAAAAAAGcmVhc29uAAAAAAAQAAAAAQAAA+kAAAPuAAAAIAAAB9AAAAANQ29udHJhY3RFcnJvcgAAAA==",
         "AAAAAAAAAAAAAAAbbWFpbnRhaW5fc3VwZXJzZXNzaW9uX2NoYWluAAAAAAEAAAAAAAAACGZpcnN0X2lkAAAD7gAAACAAAAABAAAD6QAAAAIAAAfQAAAADUNvbnRyYWN0RXJyb3IAAAA=",
         "AAAAAgAAAAAAAAAAAAAAC05ldHdvcmtLaW5kAAAAAAQAAAAAAAAAAAAAAAdUZXN0bmV0AAAAAAAAAAAAAAAACUZ1dHVyZW5ldAAAAAAAAAAAAAAAAAAABlB1Ym5ldAAAAAAAAAAAAAAAAAAKU3RhbmRhbG9uZQAA",
-        "AAAABAAAAAAAAAAAAAAADUNvbnRyYWN0RXJyb3IAAAAAAAAQAAAAAAAAABJBbHJlYWR5SW5pdGlhbGl6ZWQAAAAAAAEAAAAAAAAADk5vdEluaXRpYWxpemVkAAAAAAACAAAAAAAAAAxVbmF1dGhvcml6ZWQAAAADAAAAAAAAAAZQYXVzZWQAAAAAAAQAAAAAAAAAC0ludmFsaWRIYXNoAAAAAAUAAAAAAAAADUludmFsaWRDb3VudHMAAAAAAAAGAAAAAAAAAAxJbnZhbGlkU2NvcmUAAAAHAAAAAAAAABVBdHRlc3Rvck5vdFJlZ2lzdGVyZWQAAAAAAAAIAAAAAAAAABBBdHRlc3RvckRpc2FibGVkAAAACQAAAAAAAAAVRXZpZGVuY2VBbHJlYWR5RXhpc3RzAAAAAAAACgAAAAAAAAAQRXZpZGVuY2VOb3RGb3VuZAAAAAsAAAAAAAAAEUV2aWRlbmNlTm90QWN0aXZlAAAAAAAADAAAAAAAAAATSW52YWxpZFN1cGVyc2Vzc2lvbgAAAAANAAAAAAAAABRBZG1pblByb3Bvc2FsTWlzc2luZwAAAA4AAAAAAAAAEVVwZ3JhZGVOb3RBbGxvd2VkAAAAAAAADwAAAAAAAAAUQWRtaW5Qcm9wb3NhbEV4cGlyZWQAAAAQ",
+        "AAAABAAAAAAAAAAAAAAADUNvbnRyYWN0RXJyb3IAAAAAAAARAAAAAAAAABJBbHJlYWR5SW5pdGlhbGl6ZWQAAAAAAAEAAAAAAAAADk5vdEluaXRpYWxpemVkAAAAAAACAAAAAAAAAAxVbmF1dGhvcml6ZWQAAAADAAAAAAAAAAZQYXVzZWQAAAAAAAQAAAAAAAAAC0ludmFsaWRIYXNoAAAAAAUAAAAAAAAADUludmFsaWRDb3VudHMAAAAAAAAGAAAAAAAAAAxJbnZhbGlkU2NvcmUAAAAHAAAAAAAAABVBdHRlc3Rvck5vdFJlZ2lzdGVyZWQAAAAAAAAIAAAAAAAAABBBdHRlc3RvckRpc2FibGVkAAAACQAAAAAAAAAVRXZpZGVuY2VBbHJlYWR5RXhpc3RzAAAAAAAACgAAAAAAAAAQRXZpZGVuY2VOb3RGb3VuZAAAAAsAAAAAAAAAEUV2aWRlbmNlTm90QWN0aXZlAAAAAAAADAAAAAAAAAATSW52YWxpZFN1cGVyc2Vzc2lvbgAAAAANAAAAAAAAABRBZG1pblByb3Bvc2FsTWlzc2luZwAAAA4AAAAAAAAAEVVwZ3JhZGVOb3RBbGxvd2VkAAAAAAAADwAAAAAAAAAUQWRtaW5Qcm9wb3NhbEV4cGlyZWQAAAAQAAAAAAAAAA1JbnZhbGlkUmVhc29uAAAAAAAAEw==",
         "AAAAAQAAAAAAAAAAAAAADUV2aWRlbmNlSW5wdXQAAAAAAAANAAAAAAAAAA1hcnRpZmFjdF9yb290AAAAAAAD7gAAACAAAAAAAAAABmZhaWxlZAAAAAAABAAAAAAAAAAHbmV0d29yawAAAAfQAAAAC05ldHdvcmtLaW5kAAAAAAAAAAAGcGFzc2VkAAAAAAAEAAAAAAAAAA9wcm90b2NvbF9iaXRtYXAAAAAABgAAAAAAAAAJcHVibGlzaGVyAAAAAAAAEwAAAAAAAAALcmVwb3J0X2hhc2gAAAAD7gAAACAAAAAAAAAACXNjb3JlX2JwcwAAAAAAAAQAAAAAAAAAB3NraXBwZWQAAAAABAAAAAAAAAAKc3BlY3NfaGFzaAAAAAAD7gAAACAAAAAAAAAACnN1aXRlX2hhc2gAAAAAA+4AAAAgAAAAAAAAAAt0YXJnZXRfaGFzaAAAAAPuAAAAIAAAAAAAAAAId2FybmluZ3MAAAAE",
         "AAAAAgAAAAAAAAAAAAAADUluc3RhbmNlS2V5VjEAAAAAAAAGAAAAAAAAAAAAAAAFQWRtaW4AAAAAAAAAAAAAAAAAAAxQZW5kaW5nQWRtaW4AAAAAAAAAAAAAABRQZW5kaW5nQWRtaW5EZWFkbGluZQAAAAAAAAAAAAAABlBhdXNlZAAAAAAAAAAAAAAAAAANU2NoZW1hVmVyc2lvbgAAAAAAAAAAAAAAAAAAD0N1cnJlbnRXYXNtSGFzaAA=",
         "AAAAAQAAAAAAAAAAAAAADkF0dGVzdG9yUmVjb3JkAAAAAAAFAAAAAAAAAAhhdHRlc3RvcgAAABMAAAAAAAAAB2VuYWJsZWQAAAAAAQAAAAAAAAANbWV0YWRhdGFfaGFzaAAAAAAAA+4AAAAgAAAAAAAAABFyZWdpc3RlcmVkX2xlZGdlcgAAAAAAAAQAAAAAAAAADnVwZGF0ZWRfbGVkZ2VyAAAAAAAE",
         "AAAAAQAAAAAAAAAAAAAADkV2aWRlbmNlUmVjb3JkAAAAAAARAAAAAAAAAA1hcnRpZmFjdF9yb290AAAAAAAD7gAAACAAAAAAAAAADmNyZWF0ZWRfbGVkZ2VyAAAAAAAEAAAAAAAAAAZmYWlsZWQAAAAAAAQAAAAAAAAAAmlkAAAAAAPuAAAAIAAAAAAAAAAHbmV0d29yawAAAAfQAAAAC05ldHdvcmtLaW5kAAAAAAAAAAAGcGFzc2VkAAAAAAAEAAAAAAAAAA9wcm90b2NvbF9iaXRtYXAAAAAABgAAAAAAAAAJcHVibGlzaGVyAAAAAAAAEwAAAAAAAAALcmVwb3J0X2hhc2gAAAAD7gAAACAAAAAAAAAACXNjb3JlX2JwcwAAAAAAAAQAAAAAAAAAB3NraXBwZWQAAAAABAAAAAAAAAAKc3BlY3NfaGFzaAAAAAAD7gAAACAAAAAAAAAABnN0YXR1cwAAAAAH0AAAAA5FdmlkZW5jZVN0YXR1cwAAAAAAAAAAAApzdWl0ZV9oYXNoAAAAAAPuAAAAIAAAAAAAAAAKc3VwZXJzZWRlcwAAAAAD6AAAA+4AAAAgAAAAAAAAAAt0YXJnZXRfaGFzaAAAAAPuAAAAIAAAAAAAAAAId2FybmluZ3MAAAAE",
         "AAAAAgAAAAAAAAAAAAAADkV2aWRlbmNlU3RhdHVzAAAAAAADAAAAAAAAAAAAAAAGQWN0aXZlAAAAAAAAAAAAAAAAAApTdXBlcnNlZGVkAAAAAAAAAAAAAAAAAAdSZXZva2VkAA==",
+        "AAAAAQAAAAAAAAAAAAAADlBvbGljeUNvbmZpZ1YyAAAAAAAFAAAAUk9wdGlvbmFsIFNIQS0yNTYgZGlnZXN0IG92ZXIgdGhlIGNhbm9uaWNhbCBYRFIgb2YgdGhlIGNvbXBsZXRlIGF1dGhvcml6ZWQgQ29udGV4dC4AAAAAABdleHBlY3RlZF9jb250ZXh0X2RpZ2VzdAAAAAPoAAAD7gAAACAAAAAAAAAACG1heF91c2VzAAAABAAAAAAAAAARcmVxdWlyZWRfY29udHJhY3QAAAAAAAPoAAAAEwAAAAAAAAARcmVxdWlyZWRfZnVuY3Rpb24AAAAAAAPoAAAAEQAAAAAAAAAHdmVyc2lvbgAAAAAE",
         "AAAAAgAAAAAAAAAAAAAAD1BlcnNpc3RlbnRLZXlWMQAAAAAEAAAAAQAAAAAAAAAIQXR0ZXN0b3IAAAABAAAAEwAAAAEAAAAAAAAACEV2aWRlbmNlAAAAAQAAA+4AAAAgAAAAAQAAAAAAAAAMQWN0aXZlUmVwb3J0AAAAAwAAABMAAAPuAAAAIAAAB9AAAAALTmV0d29ya0tpbmQAAAAAAQAAAAAAAAAMU3VwZXJzZWRlZEJ5AAAAAQAAA+4AAAAg" ]),
       options
     )
@@ -268,6 +304,7 @@ export class Client extends ContractClient {
   public readonly fromJSON = {
     upgrade: this.txFromJSON<Result<void>>,
         is_active: this.txFromJSON<boolean>,
+        is_paused: this.txFromJSON<Result<boolean>>,
         initialize: this.txFromJSON<Result<void>>,
         set_paused: this.txFromJSON<Result<void>>,
         accept_admin: this.txFromJSON<Result<void>>,
@@ -277,12 +314,14 @@ export class Client extends ContractClient {
         schema_version: this.txFromJSON<Result<u32>>,
         revoke_evidence: this.txFromJSON<Result<void>>,
         publish_evidence: this.txFromJSON<Result<Buffer>>,
+        get_pending_admin: this.txFromJSON<Option<string>>,
         maintain_attestor: this.txFromJSON<Result<void>>,
         maintain_evidence: this.txFromJSON<Result<void>>,
         register_attestor: this.txFromJSON<Result<void>>,
         supersede_evidence: this.txFromJSON<Result<Buffer>>,
         set_attestor_enabled: this.txFromJSON<Result<void>>,
         cancel_admin_transfer: this.txFromJSON<Result<void>>,
+        revocation_reason_hash: this.txFromJSON<Result<Buffer>>,
         maintain_supersession_chain: this.txFromJSON<Result<void>>
   }
 }

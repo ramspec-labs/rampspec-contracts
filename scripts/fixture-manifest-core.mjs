@@ -8,6 +8,25 @@ function fail(message) {
   throw new Error(`fixture manifest: ${message}`);
 }
 
+function validateVectorSets(vectorSets) {
+  if (!Array.isArray(vectorSets) || vectorSets.length === 0) {
+    fail("vectorSets must be a non-empty array");
+  }
+  const files = new Set();
+  for (const set of vectorSets) {
+    if (!set || !/^[a-z0-9-]+\.json$/.test(set.file) || files.has(set.file)) {
+      fail(`invalid or duplicate vector file ${String(set?.file)}`);
+    }
+    files.add(set.file);
+    if (typeof set.contract !== "string" || set.contract.length === 0) {
+      fail(`${set.file} must identify its contract`);
+    }
+    if (!/^[0-9a-f]{64}$/.test(set.sha256)) {
+      fail(`${set.file} must pin a lowercase SHA-256`);
+    }
+  }
+}
+
 export function validateFixtureManifest(manifest) {
   if (!manifest || manifest.schemaVersion !== 1) {
     fail("schemaVersion must equal 1");
@@ -15,6 +34,8 @@ export function validateFixtureManifest(manifest) {
   if (!Array.isArray(manifest.fixtures) || manifest.fixtures.length !== 2) {
     fail("exactly two fixtures are required");
   }
+
+  validateVectorSets(manifest.vectorSets);
 
   const names = new Set();
   const adminRoles = new Set();

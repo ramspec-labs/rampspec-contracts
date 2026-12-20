@@ -1,0 +1,46 @@
+{
+  "admin": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+  "contract": "evidence-registry",
+  "encoding": "lowercase hex of ScVal XDR",
+  "pausedStorageKey": {
+    "durability": "instance",
+    "xdrHex": "0000001000000001000000010000000f000000065061757365640000"
+  },
+  "pausedWriteErrorCode": 4,
+  "schemaVersion": 1,
+  "states": [
+    {
+      "isPaused": false,
+      "isPausedResultXdrHex": "0000000000000000",
+      "name": "initialized-active",
+      "pauseChangedEvent": null
+    },
+    {
+      "isPaused": true,
+      "isPausedResultXdrHex": "0000000000000001",
+      "name": "paused",
+      "pauseChangedEvent": {
+        "dataXdrHex": "0000001100000001000000010000000f0000000670617573656400000000000000000001",
+        "topicsXdrHex": "0000001000000001000000020000000f0000000d70617573655f6368616e6765640000000000001200000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "isPaused": true,
+      "isPausedResultXdrHex": "0000000000000001",
+      "name": "paused-again",
+      "pauseChangedEvent": null
+    },
+    {
+      "isPaused": false,
+      "isPausedResultXdrHex": "0000000000000000",
+      "name": "resumed",
+      "pauseChangedEvent": {
+        "dataXdrHex": "0000001100000001000000010000000f0000000670617573656400000000000000000000",
+        "topicsXdrHex": "0000001000000001000000020000000f0000000d70617573655f6368616e6765640000000000001200000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ],
+  "uninitialized": {
+    "isPausedErrorCode": 2
+  }
+}
