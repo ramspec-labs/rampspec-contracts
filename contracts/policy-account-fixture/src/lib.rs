@@ -151,18 +151,6 @@ pub struct PolicyConfigurationChanged {
     pub threshold: u32,
 }
 
-#[contractevent]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PolicyConfigurationChanged {
-    #[topic]
-    pub change: Symbol,
-    pub version: u32,
-    pub policy_commitment: BytesN<32>,
-    pub signature_mode: SignatureMode,
-    pub signer_count: u32,
-    pub threshold: u32,
-}
-
 #[contract]
 pub struct PolicyAccountFixture;
 
@@ -2267,6 +2255,227 @@ mod tests {
         let budget = env.cost_estimate().budget();
         assert!(budget.cpu_instruction_cost() <= 30_000_000);
         assert!(budget.memory_bytes_cost() <= 24_000_000);
+    }
+
+    #[test]
+    fn ed25519_signature_count_is_bounded_before_iteration() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let contract_id = env.register(PolicyAccountFixture, ());
+        let admin = Address::generate(&env);
+        let payload = [21; 32];
+        let mut signers = Vec::new(&env);
+        let mut signatures = Vec::new(&env);
+        for seed in 1..=MAX_SIGNERS {
+            let signing_key = key(u8::try_from(seed).unwrap());
+            signers.push_back(signer(&env, &signing_key, 1));
+            signatures.push_back(signature(&env, &signing_key, &payload));
+        }
+        let client = PolicyAccountFixtureClient::new(&env, &contract_id);
+        client.initialize(&admin, &signers, &MAX_SIGNERS);
+
+        let mut over_limit = signatures.clone();
+        over_limit.push_back(signatures.get(0).unwrap());
+        assert_eq!(
+            check(&env, &contract_id, &payload, &over_limit),
+            Err(Ok(PolicyError::TooManySignatures))
+        );
+        assert_eq!(check(&env, &contract_id, &payload, &signatures), Ok(()));
+    }
+
+    #[test]
+    fn passkey_signature_count_is_bounded_before_iteration() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let contract_id = env.register(PolicyAccountFixture, ());
+        let admin = Address::generate(&env);
+        let bootstrap = key(1);
+        let payload = [22; 32];
+        let mut signers = Vec::new(&env);
+        let mut signatures = Vec::new(&env);
+        for seed in 1..=MAX_SIGNERS {
+            let signing_key = passkey_key(u8::try_from(seed).unwrap());
+            signers.push_back(passkey_signer(&env, &signing_key, 1));
+            signatures.push_back(passkey_signature(&env, &signing_key, &payload));
+        }
+        let client = PolicyAccountFixtureClient::new(&env, &contract_id);
+        client.initialize(&admin, &vec![&env, signer(&env, &bootstrap, 1)], &1);
+        client.set_passkeys(&signers, &MAX_SIGNERS);
+
+        let mut over_limit = signatures.clone();
+        over_limit.push_back(signatures.get(0).unwrap());
+        assert_eq!(
+            check(&env, &contract_id, &payload, &over_limit),
+            Err(Ok(PolicyError::TooManySignatures))
+        );
+        assert_eq!(check(&env, &contract_id, &payload, &signatures), Ok(()));
+    }
+
+    #[test]
+    fn passkey_duplicates_are_rejected_adjacent_separated_and_when_malformed() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let contract_id = env.register(PolicyAccountFixture, ());
+        let admin = Address::generate(&env);
+        let bootstrap = key(1);
+        let first = passkey_key(2);
+        let second = passkey_key(3);
+        let third = passkey_key(4);
+        let client = PolicyAccountFixtureClient::new(&env, &contract_id);
+        client.initialize(&admin, &vec![&env, signer(&env, &bootstrap, 1)], &1);
+        client.set_passkeys(
+            &vec![
+                &env,
+                passkey_signer(&env, &first, 1),
+                passkey_signer(&env, &second, 1),
+                passkey_signer(&env, &third, 1),
+            ],
+            &2,
+        );
+
+        for (payload, separated) in [([23; 32], false), ([24; 32], true)] {
+            let first_signature = passkey_signature(&env, &first, &payload);
+            let signatures = if separated {
+                vec![
+                    &env,
+                    first_signature.clone(),
+                    passkey_signature(&env, &second, &payload),
+                    first_signature,
+                ]
+            } else {
+                vec![&env, first_signature.clone(), first_signature]
+            };
+            assert_eq!(
+                check(&env, &contract_id, &payload, &signatures),
+                Err(Ok(PolicyError::DuplicateSigner))
+            );
+            assert_eq!(
+                check(
+                    &env,
+                    &contract_id,
+                    &payload,
+                    &vec![
+                        &env,
+                        passkey_signature(&env, &first, &payload),
+                        passkey_signature(&env, &second, &payload),
+                    ],
+                ),
+                Ok(())
+            );
+        }
+
+        let payload = [25; 32];
+        let first_signature = passkey_signature(&env, &first, &payload);
+        let mut malformed_duplicate = first_signature.clone();
+        if let AccountSignature::Passkey(assertion) = &mut malformed_duplicate {
+            assertion.challenge = BytesN::from_array(&env, &[0; 32]);
+        }
+        assert_eq!(
+            check(
+                &env,
+                &contract_id,
+                &payload,
+                &vec![&env, first_signature, malformed_duplicate],
+            ),
+            Err(Ok(PolicyError::DuplicateSigner))
+        );
+    }
+
+    #[test]
+    fn configuration_events_are_versioned_atomic_and_idempotent() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let contract_id = env.register(PolicyAccountFixture, ());
+        let admin = Address::generate(&env);
+        let first = key(1);
+        let signers = vec![&env, signer(&env, &first, 1)];
+        let client = PolicyAccountFixtureClient::new(&env, &contract_id);
+
+        client.initialize(&admin, &signers, &1);
+        assert_eq!(env.events().all().events().len(), 1);
+        assert_eq!(client.config_version(), 1);
+
+        client.set_signers(&signers, &1);
+        assert_eq!(env.events().all().events().len(), 0);
+        assert_eq!(client.config_version(), 1);
+
+        let before = client.config();
+        assert_eq!(
+            client.try_set_signers(&vec![&env, signer(&env, &first, 0)], &1),
+            Err(Ok(PolicyError::InvalidPolicy))
+        );
+        assert_eq!(env.events().all().events().len(), 0);
+        assert_eq!(client.config(), before);
+        assert_eq!(client.config_version(), 1);
+
+        let mut next_controls = controls();
+        next_controls.reject_all = true;
+        client.set_controls(&next_controls);
+        assert_eq!(env.events().all().events().len(), 1);
+        assert_eq!(client.config_version(), 2);
+    }
+
+    fn valid_weight_policy(weights: &[u32], threshold: u32) -> bool {
+        if threshold == 0 || weights.iter().any(|weight| *weight == 0) {
+            return false;
+        }
+        weights
+            .iter()
+            .try_fold(0_u32, |total, weight| total.checked_add(*weight))
+            .is_some_and(|total| threshold <= total)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 32, ..ProptestConfig::default() })]
+
+        #[test]
+        fn signer_weight_boundaries_match_for_ed25519_and_passkeys(
+            weights in prop::array::uniform3(prop_oneof![
+                Just(0_u32), Just(1_u32), Just(u32::MAX), any::<u32>()
+            ]),
+            threshold in prop_oneof![Just(0_u32), Just(1_u32), Just(u32::MAX), any::<u32>()],
+        ) {
+            let expected = valid_weight_policy(&weights, threshold);
+
+            let ed_env = Env::default();
+            ed_env.mock_all_auths();
+            let ed_id = ed_env.register(PolicyAccountFixture, ());
+            let ed_admin = Address::generate(&ed_env);
+            let ed_signers = vec![
+                &ed_env,
+                signer(&ed_env, &key(1), weights[0]),
+                signer(&ed_env, &key(2), weights[1]),
+                signer(&ed_env, &key(3), weights[2]),
+            ];
+            let ed_result = PolicyAccountFixtureClient::new(&ed_env, &ed_id)
+                .try_initialize(&ed_admin, &ed_signers, &threshold);
+
+            let passkey_env = Env::default();
+            passkey_env.mock_all_auths();
+            let passkey_id = passkey_env.register(PolicyAccountFixture, ());
+            let passkey_admin = Address::generate(&passkey_env);
+            let passkey_client = PolicyAccountFixtureClient::new(&passkey_env, &passkey_id);
+            let bootstrap = key(9);
+            passkey_client.initialize(
+                &passkey_admin,
+                &vec![&passkey_env, signer(&passkey_env, &bootstrap, 1)],
+                &1,
+            );
+            let passkey_signers = vec![
+                &passkey_env,
+                passkey_signer(&passkey_env, &passkey_key(1), weights[0]),
+                passkey_signer(&passkey_env, &passkey_key(2), weights[1]),
+                passkey_signer(&passkey_env, &passkey_key(3), weights[2]),
+            ];
+            let before = passkey_client.config();
+            let passkey_result = passkey_client.try_set_passkeys(&passkey_signers, &threshold);
+
+            prop_assert_eq!(ed_result.is_ok(), expected);
+            prop_assert_eq!(passkey_result.is_ok(), expected);
+            if !expected {
+                prop_assert_eq!(passkey_client.config(), before);
+            }
+        }
     }
 
     #[test]

@@ -173,6 +173,40 @@ fn validate_nonce(value: &String) -> Result<(), WebAuthError> {
     Ok(())
 }
 
+fn validate_domain(value: &String) -> Result<(), WebAuthError> {
+    validate_text(value, 253)?;
+    let bytes = value.to_bytes();
+    let mut label_len = 0u32;
+    for byte in bytes.iter() {
+        if byte == b'.' {
+            if label_len == 0 || label_len > 63 {
+                return Err(WebAuthError::MalformedArgument);
+            }
+            label_len = 0;
+        } else {
+            label_len = label_len.saturating_add(1);
+        }
+    }
+    if label_len == 0 || label_len > 63 {
+        return Err(WebAuthError::MalformedArgument);
+    }
+    Ok(())
+}
+
+fn validate_nonce(value: &String) -> Result<(), WebAuthError> {
+    validate_text(value, 128)?;
+    let bytes = value.to_bytes();
+    if bytes.get(0).map(|b| b.is_ascii_whitespace()).unwrap_or(true)
+        || bytes
+            .get(bytes.len().saturating_sub(1))
+            .map(|b| b.is_ascii_whitespace())
+            .unwrap_or(true)
+    {
+        return Err(WebAuthError::MalformedArgument);
+    }
+    Ok(())
+}
+
 fn validate_address(value: &String, prefix: u8) -> Result<(), WebAuthError> {
     let bytes = value.to_bytes();
     if bytes.len() != 56 || bytes.get(0).unwrap() != prefix {
