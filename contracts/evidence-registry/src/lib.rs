@@ -100,6 +100,15 @@ pub struct AdminChanged {
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminProposalCancelled {
+    #[topic]
+    pub current_admin: Address,
+    #[topic]
+    pub cancelled_admin: Address,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Upgraded {
     pub old_wasm_hash: BytesN<32>,
     #[topic]
@@ -112,7 +121,24 @@ pub struct EvidenceRegistry;
 #[contractimpl]
 impl EvidenceRegistry {
     pub fn schema_version(env: Env) -> Result<u32, ContractError> {
-        storage::schema_version(&env)
+        let version = storage::schema_version(&env)?;
+        storage::extend_instance_ttl(&env);
+        Ok(version)
+    }
+
+    #[must_use]
+    pub fn get_pending_admin(env: Env) -> Option<Address> {
+        let pending = storage::pending_admin(&env);
+        if pending.is_some() {
+            storage::extend_instance_ttl(&env);
+        }
+        pending
+    }
+
+    pub fn is_paused(env: Env) -> Result<bool, ContractError> {
+        let paused = storage::is_paused(&env)?;
+        storage::extend_instance_ttl(&env);
+        Ok(paused)
     }
 
     pub fn initialize(env: Env, admin: Address, schema_version: u32) -> Result<(), ContractError> {
@@ -178,9 +204,16 @@ impl EvidenceRegistry {
             return Err(ContractError::InvalidHash);
         }
 
+        let existing = storage::attestor(&env, &attestor);
+        if existing
+            .as_ref()
+            .is_some_and(|record| record.enabled && record.metadata_hash == metadata_hash)
+        {
+            return Ok(());
+        }
+
         let ledger = env.ledger().sequence();
-        let registered_ledger =
-            storage::attestor(&env, &attestor).map_or(ledger, |record| record.registered_ledger);
+        let registered_ledger = existing.map_or(ledger, |record| record.registered_ledger);
         storage::set_attestor(
             &env,
             &AttestorRecord {
@@ -284,7 +317,52 @@ impl EvidenceRegistry {
 
     #[must_use]
     pub fn get_evidence(env: Env, id: BytesN<32>) -> Option<EvidenceRecord> {
-        storage::evidence(&env, &id)
+        let record = storage::evidence(&env, &id);
+        if record.is_some() {
+            storage::extend_instance_ttl(&env);
+        }
+        record
+    }
+
+    pub fn get_evidence_batch(
+        env: Env,
+        ids: Vec<BytesN<32>>,
+    ) -> Result<Vec<EvidenceBatchResult>, ContractError> {
+        if ids.is_empty() || ids.len() > 16 {
+            return Err(ContractError::InvalidCounts);
+        }
+        let mut seen = Vec::new(&env);
+        let mut out = Vec::new(&env);
+        for id in ids.iter() {
+            if seen.contains(&id) {
+                return Err(ContractError::EvidenceAlreadyExists);
+            }
+            seen.push_back(id.clone());
+            out.push_back(EvidenceBatchResult { id: id.clone(), evidence: storage::evidence(&env, &id) });
+        }
+        Ok(out)
+    }
+
+    pub fn storage_key_compatibility(env: Env) -> StorageKeyCompatibility {
+        StorageKeyCompatibility {
+            schema_version: storage::schema_version(&env).unwrap_or(SCHEMA_VERSION),
+            storage_layout_version: STORAGE_LAYOUT_VERSION,
+            key_version: 1,
+            supported_key_versions: Vec::from_array(&env, [1]),
+        }
+    }
+
+    pub fn storage_key_digest(env: Env, namespace: u32, value: BytesN<32>) -> BytesN<32> {
+        env.crypto().sha256(
+            &(Symbol::new(&env, "rampspec_storage_key"), namespace, value).to_xdr(&env),
+        ).to_bytes()
+    }
+
+    pub fn upgrade_authorization_digest(env: Env, new_wasm_hash: BytesN<32>) -> Result<BytesN<32>, ContractError> {
+        let admin = storage::admin(&env)?;
+        Ok(env.crypto().sha256(
+            &(Symbol::new(&env, "upgrade_authorization"), env.current_contract_address(), admin, new_wasm_hash).to_xdr(&env),
+        ).to_bytes())
     }
 
     pub fn get_evidence_batch(
@@ -330,12 +408,20 @@ impl EvidenceRegistry {
 
     #[must_use]
     pub fn get_attestor(env: Env, attestor: Address) -> Option<AttestorRecord> {
-        storage::attestor(&env, &attestor)
+        let record = storage::attestor(&env, &attestor);
+        if record.is_some() {
+            storage::extend_instance_ttl(&env);
+        }
+        record
     }
 
     #[must_use]
     pub fn is_active(env: Env, id: BytesN<32>) -> bool {
-        storage::evidence(&env, &id).is_some_and(|record| record.status == EvidenceStatus::Active)
+        let record = storage::evidence(&env, &id);
+        if record.is_some() {
+            storage::extend_instance_ttl(&env);
+        }
+        record.is_some_and(|value| value.status == EvidenceStatus::Active)
     }
 
     pub fn revoke_evidence(
@@ -359,6 +445,13 @@ impl EvidenceRegistry {
 
         record.status = EvidenceStatus::Revoked;
         storage::set_evidence(&env, &record);
+        storage::remove_active_id_if_matches(
+            &env,
+            &record.publisher,
+            &record.report_hash,
+            &record.network,
+            &id,
+        );
         EvidenceRevoked {
             id,
             revoker,
@@ -476,7 +569,12 @@ impl EvidenceRegistry {
         if new_admin == current_admin {
             return Err(ContractError::Unauthorized);
         }
+        let deadline = env
+            .ledger()
+            .sequence()
+            .saturating_add(storage::ADMIN_PROPOSAL_TTL_LEDGERS);
         storage::set_pending_admin(&env, &new_admin);
+        storage::set_pending_admin_deadline(&env, deadline);
         AdminProposed {
             current_admin,
             pending_admin: new_admin,
@@ -487,6 +585,11 @@ impl EvidenceRegistry {
 
     pub fn accept_admin(env: Env) -> Result<(), ContractError> {
         let new_admin = storage::pending_admin(&env).ok_or(ContractError::AdminProposalMissing)?;
+        let deadline =
+            storage::pending_admin_deadline(&env).ok_or(ContractError::AdminProposalMissing)?;
+        if env.ledger().sequence() > deadline {
+            return Err(ContractError::AdminProposalExpired);
+        }
         new_admin.require_auth();
         let old_admin = storage::admin(&env)?;
         storage::set_admin(&env, &new_admin);
@@ -494,6 +597,21 @@ impl EvidenceRegistry {
         AdminChanged {
             old_admin,
             new_admin,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    pub fn cancel_admin_transfer(env: Env) -> Result<(), ContractError> {
+        let current_admin = storage::admin(&env)?;
+        current_admin.require_auth();
+        let cancelled_admin =
+            storage::pending_admin(&env).ok_or(ContractError::AdminProposalMissing)?;
+        storage::clear_pending_admin(&env);
+        storage::extend_instance_ttl(&env);
+        AdminProposalCancelled {
+            current_admin,
+            cancelled_admin,
         }
         .publish(&env);
         Ok(())
@@ -534,6 +652,14 @@ impl EvidenceRegistry {
         storage::admin(&env)?.require_auth();
         storage::maintain_evidence(&env, &id)
     }
+
+    pub fn maintain_supersession_chain(
+        env: Env,
+        first_id: BytesN<32>,
+    ) -> Result<(), ContractError> {
+        storage::admin(&env)?.require_auth();
+        storage::maintain_supersession_chain(&env, &first_id)
+    }
 }
 
 #[cfg(test)]
@@ -542,8 +668,9 @@ mod tests {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use rampspec_shared_types::{InstanceKeyV1, NetworkKind, PersistentKeyV1};
     use soroban_sdk::{
-        Address, Bytes, testutils::Address as _, testutils::Events as _, testutils::Ledger as _,
-        testutils::storage::Instance as _, testutils::storage::Persistent as _,
+        Address, Bytes, Vec, testutils::Address as _, testutils::Events as _,
+        testutils::Ledger as _, testutils::storage::Instance as _,
+        testutils::storage::Persistent as _,
     };
 
     const UPGRADE_TARGET_BASE64: &str = "AGFzbQEAAAABFARgAX4BfmACf34AYAJ+fgF+YAAAAg0CAWkBMAAAAWkBXwAAAwYFAQIDAwMFAwEAEAYZA38BQYCAwAALfwBBgIDAAAt/AEGAgMAACwcvBQZtZW1vcnkCAANhZGQAAwFfAAYKX19kYXRhX2VuZAMBC19faGVhcF9iYXNlAwIKjAIFXQIBfwF+AkACQCABp0H/AXEiAkHAAEYNAAJAIAJBBkYNAEIBIQNCg5CAgIABIQEMAgsgAUIIiCEBQgAhAwwBC0IAIQMgARCAgICAACEBCyAAIAE3AwggACADNwMAC5kBAQF/I4CAgIAAQSBrIgIkgICAgAAgAkEQaiAAEIKAgIAAAkACQCACKAIQDQAgAikDGCEAIAIgARCCgICAACACKQMApw0AIAAgAikDCHwiASAAVA0BAkACQCABQv//////////AFYNACABQgiGQgaEIQAMAQsgARCBgICAACEACyACQSBqJICAgIAAIAAPCwAACxCEgICAAAALCQAQhYCAgAAACwQAAAALAgALAEsOY29udHJhY3RzcGVjdjAAAAAAAAAAAAAAAANhZGQAAAAAAgAAAAAAAAABYQAAAAAAAAYAAAAAAAAAAWIAAAAAAAAGAAAAAQAAAAYAHhFjb250cmFjdGVudm1ldGF2MAAAAAAAAAAVAAAAAAB7DmNvbnRyYWN0bWV0YXYwAAAAAAAAAAVyc3ZlcgAAAAAAAAYxLjc0LjAAAAAAAAAAAAAIcnNzZGt2ZXIAAAA5MjEuMC4xLXByZXZpZXcuMSMxMTZjMzViYzllMDNmNGIxYjVlNjViNWVlODMxYWUwZjg2YWE5MmZkAAAA";
@@ -580,6 +707,35 @@ mod tests {
         let publisher = Address::generate(env);
         client.register_attestor(&publisher, &BytesN::from_array(env, &[9; 32]));
         publisher
+    }
+
+    fn supersession_chain_ttls(
+        env: &Env,
+        contract_id: &Address,
+        first_id: &BytesN<32>,
+        chain_length: u8,
+    ) -> Vec<u32> {
+        env.as_contract(contract_id, || {
+            let mut ttls = Vec::new(env);
+            let mut current_id = first_id.clone();
+            for edge in 0..=chain_length {
+                ttls.push_back(
+                    env.storage()
+                        .persistent()
+                        .get_ttl(&PersistentKeyV1::Evidence(current_id.clone())),
+                );
+                if edge < chain_length {
+                    ttls.push_back(
+                        env.storage()
+                            .persistent()
+                            .get_ttl(&PersistentKeyV1::SupersededBy(current_id.clone())),
+                    );
+                    current_id = storage::superseded_by(env, &current_id).unwrap();
+                }
+            }
+            ttls.push_back(env.storage().instance().get_ttl());
+            ttls
+        })
     }
 
     #[test]
@@ -634,6 +790,39 @@ mod tests {
         assert_eq!(updated.registered_ledger, first.registered_ledger);
         assert!(updated.updated_ledger > updated.registered_ledger);
         assert!(updated.enabled);
+    }
+
+    #[test]
+    fn identical_enabled_attestor_registration_is_a_true_no_op() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let attestor = Address::generate(&env);
+        let metadata_hash = BytesN::from_array(&env, &[1; 32]);
+        client.register_attestor(&attestor, &metadata_hash);
+        env.ledger().set_sequence_number(1_000);
+
+        let (before, ttl_before) = env.as_contract(&contract_id, || {
+            (
+                storage::attestor(&env, &attestor).unwrap(),
+                env.storage()
+                    .persistent()
+                    .get_ttl(&PersistentKeyV1::Attestor(attestor.clone())),
+            )
+        });
+        client.register_attestor(&attestor, &metadata_hash);
+        let (after, ttl_after) = env.as_contract(&contract_id, || {
+            (
+                storage::attestor(&env, &attestor).unwrap(),
+                env.storage()
+                    .persistent()
+                    .get_ttl(&PersistentKeyV1::Attestor(attestor.clone())),
+            )
+        });
+
+        assert_eq!(after, before);
+        assert_eq!(ttl_after, ttl_before);
+        assert_eq!(env.events().all().events().len(), 0);
     }
 
     #[test]
@@ -825,6 +1014,72 @@ mod tests {
     }
 
     #[test]
+    fn successful_reads_refresh_only_instance_ttl() {
+        for read_kind in 0..4 {
+            let (env, contract_id, admin) = setup();
+            let publisher = register_publisher(&env, &contract_id, &admin);
+            let client = EvidenceRegistryClient::new(&env, &contract_id);
+            let id = client.publish_evidence(&valid_input(&env, &publisher));
+            env.ledger().set_sequence_number(2_000_000);
+            let before = env.as_contract(&contract_id, || {
+                (
+                    env.storage().instance().get_ttl(),
+                    env.storage()
+                        .persistent()
+                        .get_ttl(&PersistentKeyV1::Evidence(id.clone())),
+                    env.storage()
+                        .persistent()
+                        .get_ttl(&PersistentKeyV1::Attestor(publisher.clone())),
+                )
+            });
+            assert!(before.0 < storage::INSTANCE_TTL_THRESHOLD);
+
+            match read_kind {
+                0 => assert_eq!(client.schema_version(), SCHEMA_VERSION),
+                1 => assert!(client.get_evidence(&id).is_some()),
+                2 => assert!(client.get_attestor(&publisher).is_some()),
+                _ => assert!(client.is_active(&id)),
+            }
+
+            let after = env.as_contract(&contract_id, || {
+                (
+                    env.storage().instance().get_ttl(),
+                    env.storage()
+                        .persistent()
+                        .get_ttl(&PersistentKeyV1::Evidence(id.clone())),
+                    env.storage()
+                        .persistent()
+                        .get_ttl(&PersistentKeyV1::Attestor(publisher.clone())),
+                )
+            });
+            assert!(after.0 >= storage::INSTANCE_TTL_TARGET - 1);
+            assert_eq!((after.1, after.2), (before.1, before.2));
+        }
+    }
+
+    #[test]
+    fn missing_reads_do_not_extend_instance_ttl_or_create_state() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        env.ledger().set_sequence_number(2_000_000);
+        let missing_id = BytesN::from_array(&env, &[99; 32]);
+        let missing_attestor = Address::generate(&env);
+        let before = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
+
+        assert_eq!(client.get_evidence(&missing_id), None);
+        assert_eq!(client.get_attestor(&missing_attestor), None);
+        assert!(!client.is_active(&missing_id));
+
+        let after = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
+        assert_eq!(after, before);
+        env.as_contract(&contract_id, || {
+            assert_eq!(storage::evidence(&env, &missing_id), None);
+            assert_eq!(storage::attestor(&env, &missing_attestor), None);
+        });
+    }
+
+    #[test]
     fn reads_remain_available_for_disabled_attestors_while_paused() {
         let (env, contract_id, admin) = setup();
         let publisher = register_publisher(&env, &contract_id, &admin);
@@ -851,7 +1106,8 @@ mod tests {
             let (env, contract_id, admin) = setup();
             let publisher = register_publisher(&env, &contract_id, &admin);
             let client = EvidenceRegistryClient::new(&env, &contract_id);
-            let id = client.publish_evidence(&valid_input(&env, &publisher));
+            let input = valid_input(&env, &publisher);
+            let id = client.publish_evidence(&input);
             let revoker = if use_admin {
                 admin.clone()
             } else {
@@ -869,7 +1125,55 @@ mod tests {
                 client.try_revoke_evidence(&id, &reason, &revoker),
                 Err(Ok(ContractError::EvidenceNotActive))
             );
+            assert_eq!(
+                env.as_contract(&contract_id, || storage::active_id(
+                    &env,
+                    &input.publisher,
+                    &input.report_hash,
+                    &input.network,
+                )),
+                None
+            );
+            assert_eq!(
+                client.try_publish_evidence(&input),
+                Err(Ok(ContractError::EvidenceAlreadyExists))
+            );
         }
+    }
+
+    #[test]
+    fn revocation_preserves_a_conflicting_active_index() {
+        let (env, contract_id, admin) = setup();
+        let publisher = register_publisher(&env, &contract_id, &admin);
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        let input = valid_input(&env, &publisher);
+        let id = client.publish_evidence(&input);
+        let conflicting_id = BytesN::from_array(&env, &[88; 32]);
+        env.as_contract(&contract_id, || {
+            storage::set_active_id(
+                &env,
+                &input.publisher,
+                &input.report_hash,
+                &input.network,
+                &conflicting_id,
+            );
+        });
+
+        client.revoke_evidence(&id, &BytesN::from_array(&env, &[31; 32]), &publisher);
+
+        assert_eq!(
+            env.as_contract(&contract_id, || storage::active_id(
+                &env,
+                &input.publisher,
+                &input.report_hash,
+                &input.network,
+            )),
+            Some(conflicting_id)
+        );
+        assert_eq!(
+            client.get_evidence(&id).unwrap().status,
+            EvidenceStatus::Revoked
+        );
     }
 
     #[test]
@@ -936,6 +1240,51 @@ mod tests {
     }
 
     #[test]
+    fn supersession_commits_one_indexer_event_after_state_for_each_authorizer() {
+        for use_admin in [false, true] {
+            let (env, contract_id, admin) = setup();
+            let publisher = register_publisher(&env, &contract_id, &admin);
+            let client = EvidenceRegistryClient::new(&env, &contract_id);
+            let original = valid_input(&env, &publisher);
+            let old_id = client.publish_evidence(&original);
+            let mut replacement = valid_input(&env, &publisher);
+            replacement.report_hash = BytesN::from_array(&env, &[49; 32]);
+            let authorizer = if use_admin {
+                admin.clone()
+            } else {
+                publisher.clone()
+            };
+
+            let new_id = client.supersede_evidence(&old_id, &replacement, &authorizer);
+            assert_eq!(env.events().all().events().len(), 1);
+            let state = env.as_contract(&contract_id, || {
+                (
+                    storage::evidence(&env, &old_id).unwrap(),
+                    storage::evidence(&env, &new_id).unwrap(),
+                    storage::active_id(
+                        &env,
+                        &original.publisher,
+                        &original.report_hash,
+                        &original.network,
+                    ),
+                    storage::active_id(
+                        &env,
+                        &replacement.publisher,
+                        &replacement.report_hash,
+                        &replacement.network,
+                    ),
+                    storage::superseded_by(&env, &old_id),
+                )
+            });
+            assert_eq!(state.0.status, EvidenceStatus::Superseded);
+            assert_eq!(state.1.status, EvidenceStatus::Active);
+            assert_eq!(state.2, None);
+            assert_eq!(state.3, Some(new_id.clone()));
+            assert_eq!(state.4, Some(new_id));
+        }
+    }
+
+    #[test]
     fn supersession_rejects_invalid_ownership_state_and_duplicates() {
         let (env, contract_id, admin) = setup();
         let publisher = register_publisher(&env, &contract_id, &admin);
@@ -949,6 +1298,7 @@ mod tests {
             Err(Ok(ContractError::Unauthorized))
         );
         assert!(client.is_active(&old_id));
+        assert_eq!(env.events().all().events().len(), 0);
 
         let duplicate_id = client.publish_evidence(&replacement);
         assert_eq!(
@@ -957,6 +1307,11 @@ mod tests {
         );
         assert!(client.is_active(&old_id));
         assert!(client.is_active(&duplicate_id));
+        assert_eq!(
+            env.as_contract(&contract_id, || storage::superseded_by(&env, &old_id)),
+            None
+        );
+        assert_eq!(env.events().all().events().len(), 0);
 
         client.revoke_evidence(&old_id, &BytesN::from_array(&env, &[31; 32]), &publisher);
         let mut another = replacement;
@@ -1006,10 +1361,31 @@ mod tests {
         env.as_contract(&contract_id, || {
             storage::set_superseded_by(&env, &new_id, &old_id);
         });
+        let old_before = client.get_evidence(&old_id).unwrap();
+        let old_ttl_before = env.as_contract(&contract_id, || {
+            env.storage()
+                .persistent()
+                .get_ttl(&PersistentKeyV1::Evidence(old_id.clone()))
+        });
         assert_eq!(
             client.try_supersede_evidence(&old_id, &replacement, &publisher),
             Err(Ok(ContractError::InvalidSupersession))
         );
+        assert_eq!(client.get_evidence(&old_id), Some(old_before));
+        assert_eq!(client.get_evidence(&new_id), None);
+        assert_eq!(
+            env.as_contract(&contract_id, || storage::superseded_by(&env, &new_id)),
+            Some(old_id.clone())
+        );
+        assert_eq!(
+            env.as_contract(&contract_id, || {
+                env.storage()
+                    .persistent()
+                    .get_ttl(&PersistentKeyV1::Evidence(old_id.clone()))
+            }),
+            old_ttl_before
+        );
+        assert_eq!(env.events().all().events().len(), 0);
 
         env.as_contract(&contract_id, || {
             let mut cursor = new_id.clone();
@@ -1024,6 +1400,103 @@ mod tests {
             Err(Ok(ContractError::InvalidSupersession))
         );
         assert!(client.is_active(&old_id));
+    }
+
+    #[test]
+    fn supersession_chain_limit_accepts_23_and_24_links_but_rejects_25() {
+        for link_count in [23_u8, 24] {
+            let (env, contract_id, admin) = setup();
+            let publisher = register_publisher(&env, &contract_id, &admin);
+            let client = EvidenceRegistryClient::new(&env, &contract_id);
+            let old_id = client.publish_evidence(&valid_input(&env, &publisher));
+            let mut replacement = valid_input(&env, &publisher);
+            replacement.report_hash = BytesN::from_array(&env, &[50; 32]);
+            let new_id = evidence_id::derive(
+                &env,
+                &replacement.publisher,
+                &replacement.report_hash,
+                &replacement.network,
+            );
+            env.as_contract(&contract_id, || {
+                let mut cursor = new_id.clone();
+                for marker in 1..=link_count {
+                    let next = BytesN::from_array(&env, &[100 + marker; 32]);
+                    storage::set_superseded_by(&env, &cursor, &next);
+                    cursor = next;
+                }
+            });
+
+            assert_eq!(
+                client.supersede_evidence(&old_id, &replacement, &publisher),
+                new_id
+            );
+        }
+
+        let (env, contract_id, admin) = setup();
+        let publisher = register_publisher(&env, &contract_id, &admin);
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        let original = valid_input(&env, &publisher);
+        let old_id = client.publish_evidence(&original);
+        let mut replacement = valid_input(&env, &publisher);
+        replacement.report_hash = BytesN::from_array(&env, &[51; 32]);
+        let new_id = evidence_id::derive(
+            &env,
+            &replacement.publisher,
+            &replacement.report_hash,
+            &replacement.network,
+        );
+        let (old_before, old_ttl_before, active_before, links_before) =
+            env.as_contract(&contract_id, || {
+                let mut cursor = new_id.clone();
+                let mut links = soroban_sdk::Vec::new(&env);
+                for marker in 1..=25_u8 {
+                    let next = BytesN::from_array(&env, &[100 + marker; 32]);
+                    storage::set_superseded_by(&env, &cursor, &next);
+                    links.push_back((cursor, next.clone()));
+                    cursor = next;
+                }
+                (
+                    storage::evidence(&env, &old_id).unwrap(),
+                    env.storage().persistent().get_ttl(
+                        &rampspec_shared_types::PersistentKeyV1::Evidence(old_id.clone()),
+                    ),
+                    storage::active_id(
+                        &env,
+                        &original.publisher,
+                        &original.report_hash,
+                        &original.network,
+                    ),
+                    links,
+                )
+            });
+
+        assert_eq!(
+            client.try_supersede_evidence(&old_id, &replacement, &publisher),
+            Err(Ok(ContractError::InvalidSupersession))
+        );
+        env.as_contract(&contract_id, || {
+            assert_eq!(storage::evidence(&env, &old_id), Some(old_before));
+            assert_eq!(storage::evidence(&env, &new_id), None);
+            assert_eq!(
+                storage::active_id(
+                    &env,
+                    &original.publisher,
+                    &original.report_hash,
+                    &original.network,
+                ),
+                active_before
+            );
+            assert_eq!(
+                env.storage()
+                    .persistent()
+                    .get_ttl(&rampspec_shared_types::PersistentKeyV1::Evidence(old_id)),
+                old_ttl_before
+            );
+            for (source, target) in links_before {
+                assert_eq!(storage::superseded_by(&env, &source), Some(target));
+            }
+        });
+        assert_eq!(env.events().all().events().len(), 0);
     }
 
     #[test]
@@ -1062,6 +1535,13 @@ mod tests {
             Err(Ok(ContractError::Paused))
         );
         assert!(client.get_evidence(&old_id).is_some());
+        let stranger = Address::generate(&env);
+        assert_eq!(
+            client.try_revoke_evidence(&old_id, &BytesN::from_array(&env, &[31; 32]), &stranger),
+            Err(Ok(ContractError::Unauthorized))
+        );
+        assert!(client.is_active(&old_id));
+        assert_eq!(env.events().all().events().len(), 0);
         client.revoke_evidence(&old_id, &BytesN::from_array(&env, &[31; 32]), &publisher);
         assert!(!client.is_active(&old_id));
     }
@@ -1107,6 +1587,65 @@ mod tests {
         assert_eq!(
             client.try_accept_admin(),
             Err(Ok(ContractError::AdminProposalMissing))
+        );
+    }
+
+    #[test]
+    fn current_admin_can_cancel_a_pending_transfer() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let candidate = Address::generate(&env);
+        client.propose_admin(&candidate);
+
+        client.cancel_admin_transfer();
+
+        assert_eq!(env.events().all().events().len(), 1);
+        env.as_contract(&contract_id, || {
+            assert_eq!(storage::admin(&env), Ok(admin));
+            assert_eq!(storage::pending_admin(&env), None);
+        });
+        assert_eq!(
+            client.try_accept_admin(),
+            Err(Ok(ContractError::AdminProposalMissing))
+        );
+    }
+
+    #[test]
+    fn rejected_admin_cancellation_preserves_state_ttl_and_events() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let ttl_before = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
+        assert_eq!(
+            client.try_cancel_admin_transfer(),
+            Err(Ok(ContractError::AdminProposalMissing))
+        );
+        assert_eq!(env.events().all().events().len(), 0);
+        assert_eq!(
+            env.as_contract(&contract_id, || env.storage().instance().get_ttl()),
+            ttl_before
+        );
+
+        let candidate = Address::generate(&env);
+        client.propose_admin(&candidate);
+        let before = env.as_contract(&contract_id, || {
+            (
+                storage::pending_admin(&env),
+                env.storage().instance().get_ttl(),
+            )
+        });
+        env.set_auths(&[]);
+        assert!(client.try_cancel_admin_transfer().is_err());
+        assert_eq!(env.events().all().events().len(), 0);
+        assert_eq!(
+            env.as_contract(&contract_id, || {
+                (
+                    storage::pending_admin(&env),
+                    env.storage().instance().get_ttl(),
+                )
+            }),
+            before
         );
     }
 
@@ -1223,6 +1762,198 @@ mod tests {
     }
 
     #[test]
+    fn maintenance_refreshes_revoked_evidence_without_recreating_active_index() {
+        let (env, contract_id, admin) = setup();
+        let publisher = register_publisher(&env, &contract_id, &admin);
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        let evidence_input = valid_input(&env, &publisher);
+        let id = client.publish_evidence(&evidence_input);
+        let reason = BytesN::from_array(&env, &[31; 32]);
+        client.revoke_evidence(&id, &reason, &publisher);
+
+        let record = client.get_evidence(&id).unwrap();
+        assert_eq!(record.status, EvidenceStatus::Revoked);
+        env.as_contract(&contract_id, || {
+            storage::remove_active_id(
+                &env,
+                &record.publisher,
+                &record.report_hash,
+                &record.network,
+            );
+        });
+
+        env.ledger().set_sequence_number(1_500_000);
+        env.as_contract(&contract_id, || storage::set_paused(&env, false));
+        env.ledger().set_sequence_number(2_600_000);
+        let before = env.as_contract(&contract_id, || {
+            env.storage()
+                .persistent()
+                .get_ttl(&PersistentKeyV1::Evidence(id.clone()))
+        });
+        assert!(before < storage::PERSISTENT_TTL_THRESHOLD);
+        let event_count = env.events().all().events().len();
+
+        client.maintain_evidence(&id);
+
+        let (refreshed_ttl, stored_record, active_id) = env.as_contract(&contract_id, || {
+            (
+                env.storage()
+                    .persistent()
+                    .get_ttl(&PersistentKeyV1::Evidence(id.clone())),
+                storage::evidence(&env, &id).unwrap(),
+                storage::active_id(
+                    &env,
+                    &record.publisher,
+                    &record.report_hash,
+                    &record.network,
+                ),
+            )
+        });
+        assert!(refreshed_ttl >= storage::PERSISTENT_TTL_TARGET - 1);
+        assert_eq!(stored_record.status, EvidenceStatus::Revoked);
+        assert_eq!(active_id, None);
+        assert_eq!(env.events().all().events().len(), event_count);
+    }
+
+    #[test]
+    fn revoked_evidence_maintenance_requires_admin_auth_without_effects() {
+        let (env, contract_id, admin) = setup();
+        let publisher = register_publisher(&env, &contract_id, &admin);
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        let id = client.publish_evidence(&valid_input(&env, &publisher));
+        client.revoke_evidence(&id, &BytesN::from_array(&env, &[32; 32]), &publisher);
+        let before_ttl = env.as_contract(&contract_id, || {
+            env.storage()
+                .persistent()
+                .get_ttl(&PersistentKeyV1::Evidence(id.clone()))
+        });
+        let before_record = client.get_evidence(&id).unwrap();
+        let event_count = env.events().all().events().len();
+        env.set_auths(&[]);
+
+        assert!(client.try_maintain_evidence(&id).is_err());
+        assert_eq!(
+            env.as_contract(&contract_id, || {
+                env.storage()
+                    .persistent()
+                    .get_ttl(&PersistentKeyV1::Evidence(id.clone()))
+            }),
+            before_ttl
+        );
+        assert_eq!(client.get_evidence(&id), Some(before_record));
+        assert_eq!(env.events().all().events().len(), event_count);
+    }
+
+    #[test]
+    fn maintenance_cannot_restore_an_expired_revocation_record() {
+        let (env, contract_id, admin) = setup();
+        let publisher = register_publisher(&env, &contract_id, &admin);
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        let evidence_input = valid_input(&env, &publisher);
+        let id = client.publish_evidence(&evidence_input);
+        client.revoke_evidence(&id, &BytesN::from_array(&env, &[33; 32]), &publisher);
+        env.as_contract(&contract_id, || {
+            storage::remove_active_id(
+                &env,
+                &publisher,
+                &evidence_input.report_hash,
+                &evidence_input.network,
+            );
+            env.storage()
+                .persistent()
+                .remove(&PersistentKeyV1::Evidence(id.clone()));
+        });
+        let instance_ttl = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
+        let event_count = env.events().all().events().len();
+
+        assert_eq!(client.get_evidence(&id), None);
+        assert_eq!(
+            client.try_maintain_evidence(&id),
+            Err(Ok(ContractError::EvidenceNotFound))
+        );
+        assert_eq!(
+            env.as_contract(&contract_id, || env.storage().instance().get_ttl()),
+            instance_ttl
+        );
+        assert_eq!(env.events().all().events().len(), event_count);
+    }
+
+    #[test]
+    fn maintenance_repairs_missing_active_indexes_idempotently() {
+        let (env, contract_id, admin) = setup();
+        let publisher = register_publisher(&env, &contract_id, &admin);
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        let input = valid_input(&env, &publisher);
+        let id = client.publish_evidence(&input);
+        let record_before = env.as_contract(&contract_id, || {
+            storage::remove_active_id(&env, &input.publisher, &input.report_hash, &input.network);
+            storage::evidence(&env, &id).unwrap()
+        });
+
+        client.maintain_evidence(&id);
+        assert_eq!(env.events().all().events().len(), 0);
+        env.as_contract(&contract_id, || {
+            assert_eq!(storage::evidence(&env, &id), Some(record_before.clone()));
+            assert_eq!(
+                storage::active_id(&env, &input.publisher, &input.report_hash, &input.network,),
+                Some(id.clone())
+            );
+        });
+
+        client.maintain_evidence(&id);
+        assert_eq!(env.events().all().events().len(), 0);
+        assert_eq!(client.get_evidence(&id), Some(record_before));
+    }
+
+    #[test]
+    fn maintenance_rejects_conflicting_indexes_before_ttl_changes() {
+        let (env, contract_id, admin) = setup();
+        let publisher = register_publisher(&env, &contract_id, &admin);
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        let input = valid_input(&env, &publisher);
+        let id = client.publish_evidence(&input);
+        let conflicting_id = BytesN::from_array(&env, &[87; 32]);
+        let before = env.as_contract(&contract_id, || {
+            storage::set_active_id(
+                &env,
+                &input.publisher,
+                &input.report_hash,
+                &input.network,
+                &conflicting_id,
+            );
+            (
+                storage::evidence(&env, &id).unwrap(),
+                env.storage()
+                    .persistent()
+                    .get_ttl(&PersistentKeyV1::Evidence(id.clone())),
+                env.storage().instance().get_ttl(),
+            )
+        });
+
+        assert_eq!(
+            client.try_maintain_evidence(&id),
+            Err(Ok(ContractError::EvidenceAlreadyExists))
+        );
+        assert_eq!(env.events().all().events().len(), 0);
+        env.as_contract(&contract_id, || {
+            assert_eq!(storage::evidence(&env, &id), Some(before.0));
+            assert_eq!(
+                storage::active_id(&env, &input.publisher, &input.report_hash, &input.network,),
+                Some(conflicting_id)
+            );
+            assert_eq!(
+                (
+                    env.storage()
+                        .persistent()
+                        .get_ttl(&PersistentKeyV1::Evidence(id)),
+                    env.storage().instance().get_ttl(),
+                ),
+                (before.1, before.2)
+            );
+        });
+    }
+
+    #[test]
     fn maintenance_rejects_missing_and_archived_entries() {
         let (env, contract_id, admin) = setup();
         let publisher = register_publisher(&env, &contract_id, &admin);
@@ -1232,6 +1963,10 @@ mod tests {
         assert_eq!(
             client.try_maintain_evidence(&missing),
             Err(Ok(ContractError::EvidenceNotFound))
+        );
+        assert_eq!(
+            client.try_maintain_supersession_chain(&id),
+            Err(Ok(ContractError::InvalidSupersession))
         );
         assert_eq!(
             client.try_maintain_attestor(&Address::generate(&env)),
@@ -1248,5 +1983,503 @@ mod tests {
             client.try_maintain_evidence(&id),
             Err(Ok(ContractError::EvidenceNotFound))
         );
+    }
+
+    // ── Admin proposal expiry ────────────────────────────────────────────────
+
+    #[test]
+    fn proposal_stores_deadline_and_active_acceptance_succeeds() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let candidate = Address::generate(&env);
+
+        env.ledger().set_sequence_number(1_000);
+        client.propose_admin(&candidate);
+
+        let deadline = env.as_contract(&contract_id, || {
+            storage::pending_admin_deadline(&env).unwrap()
+        });
+        assert_eq!(deadline, 1_000 + storage::ADMIN_PROPOSAL_TTL_LEDGERS);
+
+        // Accept one ledger before expiry (still valid).
+        env.ledger().set_sequence_number(deadline - 1);
+        client.accept_admin();
+        assert_eq!(
+            env.as_contract(&contract_id, || storage::admin(&env).unwrap()),
+            candidate
+        );
+        assert_eq!(
+            env.as_contract(&contract_id, || storage::pending_admin_deadline(&env)),
+            None
+        );
+    }
+
+    #[test]
+    fn acceptance_at_exact_deadline_ledger_still_succeeds() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let candidate = Address::generate(&env);
+
+        env.ledger().set_sequence_number(500);
+        client.propose_admin(&candidate);
+        let deadline = 500 + storage::ADMIN_PROPOSAL_TTL_LEDGERS;
+
+        // Accept on the exact deadline ledger (sequence == deadline, not >, so valid).
+        env.ledger().set_sequence_number(deadline);
+        client.accept_admin();
+        assert_eq!(
+            env.as_contract(&contract_id, || storage::admin(&env).unwrap()),
+            candidate
+        );
+    }
+
+    #[test]
+    fn expired_proposal_cannot_be_accepted_and_produces_no_state_or_event_change() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let candidate = Address::generate(&env);
+
+        env.ledger().set_sequence_number(100);
+        client.propose_admin(&candidate);
+        let deadline = 100 + storage::ADMIN_PROPOSAL_TTL_LEDGERS;
+
+        let state_before = env.as_contract(&contract_id, || {
+            (
+                storage::admin(&env).unwrap(),
+                storage::pending_admin(&env),
+                storage::pending_admin_deadline(&env),
+                env.storage().instance().get_ttl(),
+            )
+        });
+
+        // Advance one ledger past the deadline.
+        env.ledger().set_sequence_number(deadline + 1);
+
+        assert_eq!(
+            client.try_accept_admin(),
+            Err(Ok(ContractError::AdminProposalExpired))
+        );
+        assert_eq!(env.events().all().events().len(), 0);
+
+        let state_after = env.as_contract(&contract_id, || {
+            (
+                storage::admin(&env).unwrap(),
+                storage::pending_admin(&env),
+                storage::pending_admin_deadline(&env),
+                env.storage().instance().get_ttl(),
+            )
+        });
+        // Admin unchanged; pending proposal slot unchanged (caller must cancel or repropose).
+        assert_eq!(state_after.0, state_before.0);
+        assert_eq!(state_after.1, state_before.1);
+        assert_eq!(state_after.2, state_before.2);
+    }
+
+    #[test]
+    fn accepting_a_proposal_with_no_deadline_key_returns_missing() {
+        // Simulates a stale proposal written before this feature was deployed.
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let candidate = Address::generate(&env);
+        // Write pending admin without a deadline (legacy path simulation).
+        env.as_contract(&contract_id, || {
+            storage::set_pending_admin(&env, &candidate);
+            env.storage()
+                .instance()
+                .remove(&InstanceKeyV1::PendingAdminDeadline);
+        });
+
+        assert_eq!(
+            client.try_accept_admin(),
+            Err(Ok(ContractError::AdminProposalMissing))
+        );
+        assert_eq!(env.events().all().events().len(), 0);
+    }
+
+    #[test]
+    fn reproposal_resets_deadline_and_expired_original_cannot_be_accepted() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let first = Address::generate(&env);
+        let second = Address::generate(&env);
+
+        env.ledger().set_sequence_number(0);
+        client.propose_admin(&first);
+        let first_deadline = storage::ADMIN_PROPOSAL_TTL_LEDGERS;
+
+        // Let the first proposal expire then issue a fresh proposal.
+        env.ledger().set_sequence_number(first_deadline + 1);
+        client.propose_admin(&second);
+
+        let new_deadline = env.as_contract(&contract_id, || {
+            storage::pending_admin_deadline(&env).unwrap()
+        });
+        assert_eq!(
+            new_deadline,
+            first_deadline + 1 + storage::ADMIN_PROPOSAL_TTL_LEDGERS
+        );
+
+        // `first` can no longer accept because the proposal slot now names `second`.
+        assert_eq!(
+            env.as_contract(&contract_id, || storage::pending_admin(&env)),
+            Some(second.clone())
+        );
+        // `second` can accept (within window).
+        client.accept_admin();
+        assert_eq!(
+            env.as_contract(&contract_id, || storage::admin(&env).unwrap()),
+            second
+        );
+    }
+
+    #[test]
+    fn cancellation_clears_deadline_and_expired_slot_cannot_be_accepted() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let candidate = Address::generate(&env);
+
+        env.ledger().set_sequence_number(0);
+        client.propose_admin(&candidate);
+
+        client.cancel_admin_transfer();
+
+        env.as_contract(&contract_id, || {
+            assert_eq!(storage::pending_admin(&env), None);
+            assert_eq!(storage::pending_admin_deadline(&env), None);
+        });
+        assert_eq!(
+            client.try_accept_admin(),
+            Err(Ok(ContractError::AdminProposalMissing))
+        );
+    }
+
+    #[test]
+    fn expiry_check_does_not_affect_pause_revoke_or_upgrade_paths() {
+        // Confirm that expiry of an admin proposal does not block other admin
+        // operations that do not go through accept_admin.
+        let (env, contract_id, admin) = setup();
+        let publisher = register_publisher(&env, &contract_id, &admin);
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        let id = client.publish_evidence(&valid_input(&env, &publisher));
+
+        env.ledger().set_sequence_number(0);
+        let candidate = Address::generate(&env);
+        client.propose_admin(&candidate);
+        let deadline = storage::ADMIN_PROPOSAL_TTL_LEDGERS;
+
+        // Let the proposal expire.
+        env.ledger().set_sequence_number(deadline + 1);
+        env.as_contract(&contract_id, || storage::set_paused(&env, false));
+
+        // Admin can still pause, revoke, and cancel even with an expired proposal.
+        client.set_paused(&true);
+        client.revoke_evidence(&id, &BytesN::from_array(&env, &[31; 32]), &admin);
+        client.set_paused(&false);
+        client.cancel_admin_transfer();
+
+        assert_eq!(
+            env.as_contract(&contract_id, || storage::pending_admin(&env)),
+            None
+        );
+    }
+
+    #[test]
+    fn maintenance_rejects_incomplete_supersession_chain_without_effects() {
+        let (env, contract_id, admin) = setup();
+        let publisher = register_publisher(&env, &contract_id, &admin);
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        let old_id = client.publish_evidence(&valid_input(&env, &publisher));
+        let mut replacement = valid_input(&env, &publisher);
+        replacement.report_hash = BytesN::from_array(&env, &[21; 32]);
+        let new_id = client.supersede_evidence(&old_id, &replacement, &publisher);
+        let new_record = client.get_evidence(&new_id).unwrap();
+
+        env.as_contract(&contract_id, || {
+            env.storage()
+                .persistent()
+                .remove(&PersistentKeyV1::Evidence(new_id.clone()));
+        });
+        env.ledger()
+            .set_sequence_number(env.ledger().sequence() + 1_000);
+        let before = env.as_contract(&contract_id, || {
+            (
+                env.storage()
+                    .persistent()
+                    .get_ttl(&PersistentKeyV1::Evidence(old_id.clone())),
+                env.storage()
+                    .persistent()
+                    .get_ttl(&PersistentKeyV1::SupersededBy(old_id.clone())),
+                env.storage().instance().get_ttl(),
+            )
+        });
+        let event_count = env.events().all().events().len();
+
+        assert_eq!(
+            client.try_maintain_supersession_chain(&old_id),
+            Err(Ok(ContractError::EvidenceNotFound))
+        );
+        assert_eq!(
+            env.as_contract(&contract_id, || {
+                (
+                    env.storage()
+                        .persistent()
+                        .get_ttl(&PersistentKeyV1::Evidence(old_id.clone())),
+                    env.storage()
+                        .persistent()
+                        .get_ttl(&PersistentKeyV1::SupersededBy(old_id.clone())),
+                    env.storage().instance().get_ttl(),
+                )
+            }),
+            before
+        );
+        assert_eq!(env.events().all().events().len(), event_count);
+
+        let mut corrupted_record = new_record;
+        corrupted_record.supersedes = None;
+        env.as_contract(&contract_id, || {
+            storage::set_evidence(&env, &corrupted_record);
+        });
+        let before = supersession_chain_ttls(&env, &contract_id, &old_id, 1);
+        let event_count = env.events().all().events().len();
+        assert_eq!(
+            client.try_maintain_supersession_chain(&old_id),
+            Err(Ok(ContractError::InvalidSupersession))
+        );
+        assert_eq!(
+            supersession_chain_ttls(&env, &contract_id, &old_id, 1),
+            before
+        );
+        assert_eq!(env.events().all().events().len(), event_count);
+    }
+
+    #[test]
+    fn maintenance_of_supersession_chain_requires_admin_auth() {
+        let (env, contract_id, admin) = setup();
+        let publisher = register_publisher(&env, &contract_id, &admin);
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        let old_id = client.publish_evidence(&valid_input(&env, &publisher));
+        let mut replacement = valid_input(&env, &publisher);
+        replacement.report_hash = BytesN::from_array(&env, &[22; 32]);
+        client.supersede_evidence(&old_id, &replacement, &publisher);
+        let before = supersession_chain_ttls(&env, &contract_id, &old_id, 1);
+        let event_count = env.events().all().events().len();
+        env.set_auths(&[]);
+
+        assert!(client.try_maintain_supersession_chain(&old_id).is_err());
+        assert_eq!(
+            supersession_chain_ttls(&env, &contract_id, &old_id, 1),
+            before
+        );
+        assert_eq!(env.events().all().events().len(), event_count);
+    }
+
+    #[test]
+    fn maintenance_supersession_chain_respects_length_boundary() {
+        for chain_length in [23_u8, 24] {
+            let (env, contract_id, admin) = setup();
+            let publisher = register_publisher(&env, &contract_id, &admin);
+            let client = EvidenceRegistryClient::new(&env, &contract_id);
+            let mut first = valid_input(&env, &publisher);
+            first.report_hash = BytesN::from_array(&env, &[1; 32]);
+            let first_id = client.publish_evidence(&first);
+            let mut current_id = first_id.clone();
+
+            for marker in 2..=chain_length + 1 {
+                let mut replacement = valid_input(&env, &publisher);
+                replacement.report_hash = BytesN::from_array(&env, &[marker; 32]);
+                current_id = client.supersede_evidence(&current_id, &replacement, &publisher);
+            }
+
+            if chain_length == 23 {
+                client.maintain_supersession_chain(&first_id);
+            } else {
+                let before = supersession_chain_ttls(&env, &contract_id, &first_id, chain_length);
+                let event_count = env.events().all().events().len();
+
+                assert_eq!(
+                    client.try_maintain_supersession_chain(&first_id),
+                    Err(Ok(ContractError::InvalidSupersession))
+                );
+                assert_eq!(
+                    supersession_chain_ttls(&env, &contract_id, &first_id, chain_length),
+                    before
+                );
+                assert_eq!(env.events().all().events().len(), event_count);
+            }
+        }
+    #[test]
+    fn get_pending_admin_returns_none_when_no_proposal_exists() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        assert_eq!(client.get_pending_admin(), None);
+    }
+
+    #[test]
+    fn get_pending_admin_returns_proposed_administrator() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let pending = Address::generate(&env);
+        client.propose_admin(&pending);
+        assert_eq!(client.get_pending_admin(), Some(pending));
+    }
+
+    #[test]
+    fn get_pending_admin_returns_none_after_cancellation() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let pending = Address::generate(&env);
+        client.propose_admin(&pending);
+        client.cancel_admin_transfer();
+        assert_eq!(client.get_pending_admin(), None);
+    }
+
+    #[test]
+    fn get_pending_admin_returns_none_after_acceptance() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let pending = Address::generate(&env);
+        client.propose_admin(&pending);
+        client.accept_admin();
+        assert_eq!(client.get_pending_admin(), None);
+    }
+
+    #[test]
+    fn get_pending_admin_requires_no_authorization() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let pending = Address::generate(&env);
+        client.propose_admin(&pending);
+        env.set_auths(&[]);
+        assert_eq!(client.get_pending_admin(), Some(pending));
+    }
+
+    #[test]
+    fn get_pending_admin_does_not_modify_state_or_publish_events() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        let pending = Address::generate(&env);
+        client.propose_admin(&pending);
+        let before = env.as_contract(&contract_id, || storage::pending_admin(&env));
+        client.get_pending_admin();
+        let after = env.as_contract(&contract_id, || storage::pending_admin(&env));
+        assert_eq!(before, after);
+        assert_eq!(env.events().all().events().len(), 0);
+    }
+
+    #[test]
+    fn get_pending_admin_does_not_cause_unintended_ttl_changes() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        env.ledger().set_sequence_number(2_000_000);
+        let ttl_before = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
+        assert!(ttl_before < storage::INSTANCE_TTL_THRESHOLD);
+        client.get_pending_admin();
+        let ttl_after = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
+        assert_eq!(ttl_after, ttl_before);
+
+        let pending = Address::generate(&env);
+        client.propose_admin(&pending);
+        env.ledger().set_sequence_number(3_000_000);
+        let ttl_with_pending = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
+        assert!(ttl_with_pending < storage::INSTANCE_TTL_THRESHOLD);
+        client.get_pending_admin();
+        let ttl_refreshed = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
+        assert!(ttl_refreshed >= storage::INSTANCE_TTL_TARGET - 1);
+    }
+
+    #[test]
+    fn is_paused_requires_initialization() {
+        let (env, contract_id, _admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        assert_eq!(
+            client.try_is_paused(),
+            Err(Ok(ContractError::NotInitialized))
+        );
+    }
+
+    #[test]
+    fn is_paused_returns_false_after_initialization() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        assert_eq!(client.is_paused(), Ok(false));
+    }
+
+    #[test]
+    fn is_paused_returns_true_after_pausing() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        client.set_paused(&true);
+        assert_eq!(client.is_paused(), Ok(true));
+    }
+
+    #[test]
+    fn is_paused_returns_false_after_unpausing() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        client.set_paused(&true);
+        client.set_paused(&false);
+        assert_eq!(client.is_paused(), Ok(false));
+    }
+
+    #[test]
+    fn is_paused_requires_no_authorization() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        client.set_paused(&true);
+        env.set_auths(&[]);
+        assert_eq!(client.is_paused(), Ok(true));
+    }
+
+    #[test]
+    fn is_paused_remains_available_while_paused() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        client.set_paused(&true);
+        env.set_auths(&[]);
+        assert_eq!(client.is_paused(), Ok(true));
+    }
+
+    #[test]
+    fn is_paused_does_not_modify_state_or_publish_events() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        client.set_paused(&true);
+        let before = env.as_contract(&contract_id, || storage::is_paused(&env));
+        client.is_paused();
+        let after = env.as_contract(&contract_id, || storage::is_paused(&env));
+        assert_eq!(before, after);
+        assert_eq!(env.events().all().events().len(), 0);
+    }
+
+    #[test]
+    fn is_paused_does_not_cause_unintended_ttl_changes() {
+        let (env, contract_id, admin) = setup();
+        let client = EvidenceRegistryClient::new(&env, &contract_id);
+        client.initialize(&admin, &SCHEMA_VERSION);
+        env.ledger().set_sequence_number(2_000_000);
+        let ttl_before = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
+        assert!(ttl_before < storage::INSTANCE_TTL_THRESHOLD);
+        client.is_paused();
+        let ttl_after = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
+        assert!(ttl_after >= storage::INSTANCE_TTL_TARGET - 1);
     }
 }

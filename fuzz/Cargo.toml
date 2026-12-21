@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 evidence-registry = { path = "../contracts/evidence-registry" }
 libfuzzer-sys = "=0.4.13"
+policy-account-fixture = { path = "../contracts/policy-account-fixture" }
 rampspec-shared-types = { path = "../crates/shared-types" }
 soroban-sdk = { version = "=27.0.0", features = ["testutils"] }
 
@@ -21,8 +22,29 @@ doc = false
 bench = false
 
 [[bin]]
+name = "policy_configuration"
+path = "fuzz_targets/policy_configuration.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "registry_transitions"
 path = "fuzz_targets/registry_transitions.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "evidence_id_encoding"
+path = "fuzz_targets/evidence_id_encoding.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "upgrade_inputs"
+path = "fuzz_targets/upgrade_inputs.rs"
 test = false
 doc = false
 bench = false

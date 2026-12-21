@@ -76,7 +76,8 @@ export const ContractError = {
   12: {message:"EvidenceNotActive"},
   13: {message:"InvalidSupersession"},
   14: {message:"AdminProposalMissing"},
-  15: {message:"UpgradeNotAllowed"}
+  15: {message:"UpgradeNotAllowed"},
+  16: {message:"AdminProposalExpired"}
 }
 
 
@@ -96,7 +97,7 @@ export interface EvidenceInput {
   warnings: u32;
 }
 
-export type InstanceKeyV1 = {tag: "Admin", values: void} | {tag: "PendingAdmin", values: void} | {tag: "Paused", values: void} | {tag: "SchemaVersion", values: void} | {tag: "CurrentWasmHash", values: void};
+export type InstanceKeyV1 = {tag: "Admin", values: void} | {tag: "PendingAdmin", values: void} | {tag: "PendingAdminDeadline", values: void} | {tag: "Paused", values: void} | {tag: "SchemaVersion", values: void} | {tag: "CurrentWasmHash", values: void};
 
 
 export interface AttestorRecord {
@@ -212,9 +213,9 @@ export class Client extends ContractClient {
         "AAAAAAAAAAAAAAAPd2ViX2F1dGhfdmVyaWZ5AAAAAAEAAAAAAAAABGFyZ3MAAAPsAAAAEQAAABAAAAABAAAD6QAAAAIAAAfQAAAADFdlYkF1dGhFcnJvcg==",
         "AAAAAAAAAAAAAAARaXNfbm9uY2VfY29uc3VtZWQAAAAAAAABAAAAAAAAAAVub25jZQAAAAAAABAAAAABAAAAAQ==",
         "AAAAAgAAAAAAAAAAAAAAC05ldHdvcmtLaW5kAAAAAAQAAAAAAAAAAAAAAAdUZXN0bmV0AAAAAAAAAAAAAAAACUZ1dHVyZW5ldAAAAAAAAAAAAAAAAAAABlB1Ym5ldAAAAAAAAAAAAAAAAAAKU3RhbmRhbG9uZQAA",
-        "AAAABAAAAAAAAAAAAAAADUNvbnRyYWN0RXJyb3IAAAAAAAAPAAAAAAAAABJBbHJlYWR5SW5pdGlhbGl6ZWQAAAAAAAEAAAAAAAAADk5vdEluaXRpYWxpemVkAAAAAAACAAAAAAAAAAxVbmF1dGhvcml6ZWQAAAADAAAAAAAAAAZQYXVzZWQAAAAAAAQAAAAAAAAAC0ludmFsaWRIYXNoAAAAAAUAAAAAAAAADUludmFsaWRDb3VudHMAAAAAAAAGAAAAAAAAAAxJbnZhbGlkU2NvcmUAAAAHAAAAAAAAABVBdHRlc3Rvck5vdFJlZ2lzdGVyZWQAAAAAAAAIAAAAAAAAABBBdHRlc3RvckRpc2FibGVkAAAACQAAAAAAAAAVRXZpZGVuY2VBbHJlYWR5RXhpc3RzAAAAAAAACgAAAAAAAAAQRXZpZGVuY2VOb3RGb3VuZAAAAAsAAAAAAAAAEUV2aWRlbmNlTm90QWN0aXZlAAAAAAAADAAAAAAAAAATSW52YWxpZFN1cGVyc2Vzc2lvbgAAAAANAAAAAAAAABRBZG1pblByb3Bvc2FsTWlzc2luZwAAAA4AAAAAAAAAEVVwZ3JhZGVOb3RBbGxvd2VkAAAAAAAADw==",
+        "AAAABAAAAAAAAAAAAAAADUNvbnRyYWN0RXJyb3IAAAAAAAAQAAAAAAAAABJBbHJlYWR5SW5pdGlhbGl6ZWQAAAAAAAEAAAAAAAAADk5vdEluaXRpYWxpemVkAAAAAAACAAAAAAAAAAxVbmF1dGhvcml6ZWQAAAADAAAAAAAAAAZQYXVzZWQAAAAAAAQAAAAAAAAAC0ludmFsaWRIYXNoAAAAAAUAAAAAAAAADUludmFsaWRDb3VudHMAAAAAAAAGAAAAAAAAAAxJbnZhbGlkU2NvcmUAAAAHAAAAAAAAABVBdHRlc3Rvck5vdFJlZ2lzdGVyZWQAAAAAAAAIAAAAAAAAABBBdHRlc3RvckRpc2FibGVkAAAACQAAAAAAAAAVRXZpZGVuY2VBbHJlYWR5RXhpc3RzAAAAAAAACgAAAAAAAAAQRXZpZGVuY2VOb3RGb3VuZAAAAAsAAAAAAAAAEUV2aWRlbmNlTm90QWN0aXZlAAAAAAAADAAAAAAAAAATSW52YWxpZFN1cGVyc2Vzc2lvbgAAAAANAAAAAAAAABRBZG1pblByb3Bvc2FsTWlzc2luZwAAAA4AAAAAAAAAEVVwZ3JhZGVOb3RBbGxvd2VkAAAAAAAADwAAAAAAAAAUQWRtaW5Qcm9wb3NhbEV4cGlyZWQAAAAQ",
         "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",
-        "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",
+        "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",
@@ -233,4 +234,65 @@ export class Client extends ContractClient {
         web_auth_verify: this.txFromJSON<Result<void>>,
         is_nonce_consumed: this.txFromJSON<boolean>
   }
+}
+
+const WEB_AUTH_ERROR_NAMES: Record<number, string> = {
+  1: "MissingArgument",
+  2: "MalformedArgument",
+  3: "NotInitialized",
+  4: "AlreadyInitialized",
+  5: "InvalidTimeWindow",
+  6: "NotYetValid",
+  7: "Expired",
+  8: "Replay",
+  9: "Rejected",
+  10: "UnknownNonce",
+};
+
+export const FIXTURE_CONFIG_GENERATION_METHOD = "config_generation";
+
+/**
+ * Decode a web-auth fixture failure. Malformed and unknown payloads stay failures.
+ * This never reports success.
+ */
+export function decodeWebAuthFailure(payload: unknown): { ok: false; code: number | null; name: string } {
+  const code = readErrorCode(payload);
+  if (code == null || WEB_AUTH_ERROR_NAMES[code] == null) {
+    return { ok: false, code, name: "Unknown" };
+  }
+  return { ok: false, code, name: WEB_AUTH_ERROR_NAMES[code] };
+}
+
+/**
+ * A verification result is successful only for `{ ok: true }` with no error fields.
+ * Unknown codes, malformed bodies, and mixed success/error objects are failures.
+ */
+export function interpretWebAuthResult(payload: unknown): { ok: true } | { ok: false; code: number | null; name: string } {
+  if (!isCleanSuccess(payload)) {
+    return decodeWebAuthFailure(payload);
+  }
+  return { ok: true };
+}
+
+function isCleanSuccess(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+  const record = payload as Record<string, unknown>;
+  if (record.ok !== true) return false;
+  if ("error" in record || "code" in record || "name" in record) return false;
+  return true;
+}
+
+function readErrorCode(payload: unknown): number | null {
+  if (typeof payload === "number" && Number.isInteger(payload)) return payload;
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as Record<string, unknown>;
+  for (const key of ["code", "error"]) {
+    const value = record[key];
+    if (typeof value === "number" && Number.isInteger(value)) return value;
+    if (value && typeof value === "object" && "code" in value) {
+      const nested = (value as Record<string, unknown>).code;
+      if (typeof nested === "number" && Number.isInteger(nested)) return nested;
+    }
+  }
+  return null;
 }

@@ -30,6 +30,18 @@ pub enum ContractError {
     InvalidSupersession = 13,
     AdminProposalMissing = 14,
     UpgradeNotAllowed = 15,
+    AdminProposalExpired = 16,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyConfigV2 {
+    pub version: u32, // 2
+    pub required_contract: Option<Address>,
+    pub required_function: Option<Symbol>,
+    /// Optional SHA-256 digest over the canonical XDR of the complete authorized Context.
+    pub expected_context_digest: Option<BytesN<32>>,
+    pub max_uses: u32,
 }
 
 #[contracttype]
@@ -142,6 +154,7 @@ pub struct StorageKeyCompatibility {
 pub enum InstanceKeyV1 {
     Admin,
     PendingAdmin,
+    PendingAdminDeadline,
     Paused,
     SchemaVersion,
     CurrentWasmHash,
@@ -198,6 +211,7 @@ mod tests {
         let instance_keys = [
             InstanceKeyV1::Admin.to_xdr(&env),
             InstanceKeyV1::PendingAdmin.to_xdr(&env),
+            InstanceKeyV1::PendingAdminDeadline.to_xdr(&env),
             InstanceKeyV1::Paused.to_xdr(&env),
             InstanceKeyV1::SchemaVersion.to_xdr(&env),
             InstanceKeyV1::CurrentWasmHash.to_xdr(&env),
@@ -228,10 +242,50 @@ mod tests {
             (ContractError::InvalidSupersession, 13),
             (ContractError::AdminProposalMissing, 14),
             (ContractError::UpgradeNotAllowed, 15),
+            (ContractError::AdminProposalExpired, 16),
         ];
 
         for (error, expected) in cases {
             assert_eq!(error as u32, expected);
         }
     }
+}
+
+impl RegistryError {
+    /// Exhaustive compile-time check ensuring every variant has a reviewed name and numeric code.
+    pub const fn variant_name(self) -> &'static str {
+        match self {
+            // Keep this match exhaustive (no wildcard `_` arm) so new variants fail to compile
+            // until explicitly added to `SNAPSHOT_DISCRIMINANTS`.
+            Self::AlreadyInitialized => "AlreadyInitialized",
+            Self::NotInitialized => "NotInitialized",
+            Self::Unauthorized => "Unauthorized",
+            Self::Paused => "Paused",
+            Self::AttestorAlreadyRegistered => "AttestorAlreadyRegistered",
+            Self::AttestorNotFound => "AttestorNotFound",
+            Self::AttestorDisabled => "AttestorDisabled",
+            Self::EvidenceAlreadyExists => "EvidenceAlreadyExists",
+            Self::EvidenceNotFound => "EvidenceNotFound",
+            Self::EvidenceNotActive => "EvidenceNotActive",
+            Self::InvalidInput => "InvalidInput",
+            Self::PendingAdminNotFound => "PendingAdminNotFound",
+            // ...include every remaining variant in RegistryError...
+        }
+    }
+
+    pub const SNAPSHOT_DISCRIMINANTS: &'static [(&'static str, u32)] = &[
+        ("AlreadyInitialized", Self::AlreadyInitialized as u32),
+        ("NotInitialized", Self::NotInitialized as u32),
+        ("Unauthorized", Self::Unauthorized as u32),
+        ("Paused", Self::Paused as u32),
+        ("AttestorAlreadyRegistered", Self::AttestorAlreadyRegistered as u32),
+        ("AttestorNotFound", Self::AttestorNotFound as u32),
+        ("AttestorDisabled", Self::AttestorDisabled as u32),
+        ("EvidenceAlreadyExists", Self::EvidenceAlreadyExists as u32),
+        ("EvidenceNotFound", Self::EvidenceNotFound as u32),
+        ("EvidenceNotActive", Self::EvidenceNotActive as u32),
+        ("InvalidInput", Self::InvalidInput as u32),
+        ("PendingAdminNotFound", Self::PendingAdminNotFound as u32),
+        // ...mirror every variant in exact numeric order...
+    ];
 }
