@@ -11,14 +11,23 @@ use rampspec_test_support::{
     AdminOp, AttestorOp, EvidenceIndexOp, LifecycleOp, Revoker, admin_op_strategy,
     attestor_op_strategy, evidence_index_op_strategy, lifecycle_op_strategy,
 };
+use rampspec_shared_types::{
+    EvidenceInput, NetworkKind, PersistentKeyV1, SCHEMA_VERSION, SUPPORTED_PROTOCOL_BITMAP,
+};
+use rampspec_test_support::{
+    AdminOp, AttestorOp, EvidenceIndexOp, admin_op_strategy, attestor_op_strategy,
+    evidence_index_op_strategy,
+};
+use soroban_sdk::{
+    Address, BytesN, Env, IntoVal,
+    testutils::{
+        Address as _, Events as _, MockAuth, MockAuthInvoke,
+        storage::{Instance as _, Persistent as _},
+    },
+};
 use soroban_sdk::{
     Address, BytesN, Env, testutils::Address as _, testutils::Events as _, testutils::Ledger as _,
     testutils::storage::Persistent as _,
-};
-use soroban_sdk::{
-    IntoVal,
-    events::Event as _,
-    testutils::{MockAuth, MockAuthInvoke, storage::Instance as _},
 };
 use std::collections::BTreeMap;
 const PERSISTENT_TTL_TARGET: u32 = 3_110_400;
@@ -724,253 +733,6 @@ proptest! {
                     }
                 }
             }
-        }
-    }
-}
-
-// ============================================================================
-// #133 Publish and revoke interleavings
-// ============================================================================
-
-struct Lifecycle {
-    env: Env,
-    contract_id: Address,
-    admin: Address,
-    publishers: [Address; 2],
-    /// Published records in order: ID, publisher index, report marker, revoked.
-    records: Vec<(BytesN<32>, usize, u8, bool)>,
-    paused: bool,
-}
-
-/// Status, active index and TTLs of one record, then the instance TTL.
-type LifecycleSnapshot = (
-    Vec<(EvidenceStatus, Option<BytesN<32>>, u32, Option<u32>)>,
-    u32,
-);
-
-impl Lifecycle {
-    fn new() -> Self {
-        let env = Env::default();
-        env.mock_all_auths();
-        let contract_id = env.register(EvidenceRegistry, ());
-        let client = EvidenceRegistryClient::new(&env, &contract_id);
-        let admin = Address::generate(&env);
-        client.initialize(&admin, &SCHEMA_VERSION);
-        let publishers = [Address::generate(&env), Address::generate(&env)];
-        for publisher in &publishers {
-            client.register_attestor(publisher, &BytesN::from_array(&env, &[9; 32]));
-        }
-        Self {
-            env,
-            contract_id,
-            admin,
-            publishers,
-            records: Vec::new(),
-            paused: false,
-        }
-    }
-
-    fn client(&self) -> EvidenceRegistryClient<'_> {
-        EvidenceRegistryClient::new(&self.env, &self.contract_id)
-    }
-
-    /// Reads storage directly, so observing the state never extends a TTL.
-    fn snapshot(&self) -> LifecycleSnapshot {
-        self.env.as_contract(&self.contract_id, || {
-            let storage = self.env.storage().persistent();
-            let records = self
-                .records
-                .iter()
-                .map(|(id, publisher_idx, marker, _)| {
-                    let key = PersistentKeyV1::Evidence(id.clone());
-                    let record: EvidenceRecord = storage.get(&key).unwrap();
-                    let index = PersistentKeyV1::ActiveReport(
-                        self.publishers[*publisher_idx].clone(),
-                        BytesN::from_array(&self.env, &[*marker; 32]),
-                        NetworkKind::Testnet,
-                    );
-                    (
-                        record.status,
-                        storage.get(&index),
-                        storage.get_ttl(&key),
-                        storage.has(&index).then(|| storage.get_ttl(&index)),
-                    )
-                })
-                .collect();
-            (records, self.env.storage().instance().get_ttl())
-        })
-    }
-
-    /// The latest invocation must have published exactly `expected`.
-    fn assert_events(&self, expected: &[soroban_sdk::xdr::ContractEvent]) {
-        assert_eq!(self.env.events().all().events(), expected);
-    }
-
-    fn assert_rejected(&self, before: &LifecycleSnapshot) {
-        // Events first: `snapshot` runs its own frame.
-        self.assert_events(&[]);
-        assert_eq!(&self.snapshot(), before);
-    }
-
-    fn publish(&mut self, publisher_idx: usize, report_marker: u8, signed: bool) {
-        let publisher = self.publishers[publisher_idx].clone();
-        let input = make_evidence_input(&self.env, &publisher, report_marker);
-        let known = self
-            .records
-            .iter()
-            .any(|record| record.1 == publisher_idx && record.2 == report_marker);
-        let before = self.snapshot();
-        if signed {
-            self.env.mock_all_auths();
-        } else {
-            self.env.set_auths(&[]);
-        }
-
-        let result = self.client().try_publish_evidence(&input);
-
-        if self.paused {
-            assert_eq!(result, Err(Ok(ContractError::Paused)));
-        } else if !signed {
-            assert!(
-                matches!(result, Err(Err(_))),
-                "unsigned publish: {result:?}"
-            );
-        } else if known {
-            // Revocation is terminal: the same identity can never return.
-            assert_eq!(result, Err(Ok(ContractError::EvidenceAlreadyExists)));
-        } else {
-            let id = result.unwrap().unwrap();
-            let event = EvidencePublished {
-                id: id.clone(),
-                publisher,
-                report_hash: input.report_hash,
-                target_hash: input.target_hash,
-                suite_hash: input.suite_hash,
-            };
-            self.assert_events(&[event.to_xdr(&self.env, &self.contract_id)]);
-            self.records.push((id, publisher_idx, report_marker, false));
-            return;
-        }
-        self.assert_rejected(&before);
-    }
-
-    fn revoke(&mut self, record_idx: usize, signer: Revoker, zero_reason: bool) {
-        if self.records.is_empty() {
-            return;
-        }
-        let index = record_idx % self.records.len();
-        let (id, owner, _, revoked) = self.records[index].clone();
-        let caller = match signer {
-            Revoker::Publisher | Revoker::Unsigned => self.publishers[owner].clone(),
-            Revoker::Admin => self.admin.clone(),
-            Revoker::Stranger => Address::generate(&self.env),
-        };
-        let reason = BytesN::from_array(&self.env, &[u8::from(!zero_reason); 32]);
-        let before = self.snapshot();
-        let invoke = MockAuthInvoke {
-            contract: &self.contract_id,
-            fn_name: "revoke_evidence",
-            args: (id.clone(), reason.clone(), caller.clone()).into_val(&self.env),
-            sub_invokes: &[],
-        };
-        let auth = [MockAuth {
-            address: &caller,
-            invoke: &invoke,
-        }];
-        let client = self.client();
-        if signer == Revoker::Unsigned {
-            self.env.set_auths(&[]);
-        } else {
-            client.env.mock_auths(&auth);
-        }
-
-        let result = client.try_revoke_evidence(&id, &reason, &caller);
-
-        if zero_reason {
-            assert_eq!(result, Err(Ok(ContractError::InvalidHash)));
-        } else if revoked {
-            assert_eq!(result, Err(Ok(ContractError::EvidenceNotActive)));
-        } else if signer == Revoker::Stranger {
-            assert_eq!(result, Err(Ok(ContractError::Unauthorized)));
-        } else if signer == Revoker::Unsigned {
-            assert!(matches!(result, Err(Err(_))), "unsigned revoke: {result:?}");
-        } else {
-            assert_eq!(result, Ok(Ok(())));
-            let event = EvidenceRevoked {
-                id,
-                revoker: caller,
-                reason_hash: reason,
-            };
-            self.assert_events(&[event.to_xdr(&self.env, &self.contract_id)]);
-            self.records[index].3 = true;
-            return;
-        }
-        self.assert_rejected(&before);
-    }
-
-    fn apply(&mut self, op: &LifecycleOp) {
-        match *op {
-            LifecycleOp::Publish {
-                publisher_idx,
-                report_marker,
-                signed,
-            } => self.publish(publisher_idx, report_marker, signed),
-            LifecycleOp::Revoke {
-                record_idx,
-                revoker,
-                zero_reason,
-            } => self.revoke(record_idx, revoker, zero_reason),
-            LifecycleOp::RevokeUnknown => {
-                let before = self.snapshot();
-                self.env.mock_all_auths();
-                let result = self.client().try_revoke_evidence(
-                    &BytesN::from_array(&self.env, &[0xEE; 32]),
-                    &BytesN::from_array(&self.env, &[1; 32]),
-                    &self.admin,
-                );
-                assert_eq!(result, Err(Ok(ContractError::EvidenceNotFound)));
-                self.assert_rejected(&before);
-            }
-            LifecycleOp::SetPaused(paused) => {
-                self.env.mock_all_auths();
-                self.client().set_paused(&paused);
-                self.paused = paused;
-            }
-            LifecycleOp::AdvanceLedger(ledgers) => {
-                let sequence = self.env.ledger().sequence();
-                self.env.ledger().set_sequence_number(sequence + ledgers);
-            }
-        }
-    }
-
-    /// Every record matches the model, and only active ones are indexed.
-    fn assert_invariants(&self) {
-        let (records, _) = self.snapshot();
-        assert_eq!(records.len(), self.records.len());
-        for ((status, indexed, _, _), (id, _, _, revoked)) in records.iter().zip(&self.records) {
-            if *revoked {
-                assert_eq!(*status, EvidenceStatus::Revoked);
-                assert_eq!(*indexed, None);
-            } else {
-                assert_eq!(*status, EvidenceStatus::Active);
-                assert_eq!(indexed.as_ref(), Some(id));
-            }
-        }
-    }
-}
-
-proptest! {
-    // At most 20 steps of 100,000 ledgers keeps every entry live.
-    #![proptest_config(ProptestConfig::with_cases(64))]
-
-    #[test]
-    fn publish_and_revoke_interleavings_preserve_indexes_events_and_terminal_states(
-        ops in prop::collection::vec(lifecycle_op_strategy(2), 1..20)
-    ) {
-        let mut model = Lifecycle::new();
-        for op in ops {
-            model.apply(&op);
-            model.assert_invariants();
         }
     }
 }

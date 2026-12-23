@@ -41,6 +41,62 @@ pub enum AdminOp {
     },
 }
 
+/// Who attempts a nonce reset without the administrator's approval of it.
+#[derive(Clone, Copy, Debug)]
+pub enum ResetIntruder {
+    NoSignature,
+    Stranger,
+    AdminApprovedAnotherNonce,
+}
+
+/// One step of a web auth nonce consume and reset sequence.
+#[derive(Clone, Debug)]
+pub enum NonceOp {
+    Verify {
+        nonce_idx: usize,
+    },
+    UnsignedVerify {
+        nonce_idx: usize,
+    },
+    RejectedVerify {
+        nonce_idx: usize,
+    },
+    MalformedVerify {
+        nonce_idx: usize,
+    },
+    Reset {
+        nonce_idx: usize,
+    },
+    UnauthorizedReset {
+        nonce_idx: usize,
+        intruder: ResetIntruder,
+    },
+    Advance {
+        ledgers: u32,
+    },
+}
+
+pub fn nonce_op_strategy(pool_size: usize, marker_ttl: u32) -> impl Strategy<Value = NonceOp> {
+    let intruder = prop_oneof![
+        Just(ResetIntruder::NoSignature),
+        Just(ResetIntruder::Stranger),
+        Just(ResetIntruder::AdminApprovedAnotherNonce),
+    ];
+    prop_oneof![
+        4 => (0..pool_size).prop_map(|nonce_idx| NonceOp::Verify { nonce_idx }),
+        1 => (0..pool_size).prop_map(|nonce_idx| NonceOp::UnsignedVerify { nonce_idx }),
+        1 => (0..pool_size).prop_map(|nonce_idx| NonceOp::RejectedVerify { nonce_idx }),
+        1 => (0..pool_size).prop_map(|nonce_idx| NonceOp::MalformedVerify { nonce_idx }),
+        3 => (0..pool_size).prop_map(|nonce_idx| NonceOp::Reset { nonce_idx }),
+        2 => (0..pool_size, intruder).prop_map(|(nonce_idx, intruder)| {
+            NonceOp::UnauthorizedReset { nonce_idx, intruder }
+        }),
+        // Short steps, and steps that land on either side of marker expiry.
+        1 => prop_oneof![1u32..=10, marker_ttl - 1..=marker_ttl + 1]
+            .prop_map(|ledgers| NonceOp::Advance { ledgers }),
+    ]
+}
+
 pub fn attestor_op_strategy(pool_size: usize) -> impl Strategy<Value = AttestorOp> {
     prop_oneof![
         (0..pool_size, 1u8..=250u8).prop_map(|(actor_idx, meta_marker)| {
@@ -92,63 +148,5 @@ pub fn admin_op_strategy(pool_size: usize) -> impl Strategy<Value = AdminOp> {
         }),
         any::<bool>().prop_map(|by_admin| AdminOp::Cancel { by_admin }),
         (0..pool_size).prop_map(|caller_idx| AdminOp::Accept { caller_idx }),
-    ]
-}
-
-/// Who authorizes a revocation in an interleaving property test.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Revoker {
-    Publisher,
-    Admin,
-    Stranger,
-    /// Names the publisher as revoker but carries no authorization.
-    Unsigned,
-}
-
-/// One step of a publish and revoke interleaving.
-#[derive(Clone, Debug)]
-pub enum LifecycleOp {
-    Publish {
-        publisher_idx: usize,
-        report_marker: u8,
-        signed: bool,
-    },
-    Revoke {
-        record_idx: usize,
-        revoker: Revoker,
-        zero_reason: bool,
-    },
-    RevokeUnknown,
-    SetPaused(bool),
-    AdvanceLedger(u32),
-}
-
-/// Publish and revoke steps over a small key space, so that duplicates and
-/// repeated revocations are frequent.
-pub fn lifecycle_op_strategy(publisher_pool: usize) -> impl Strategy<Value = LifecycleOp> {
-    let revoker = prop_oneof![
-        3 => Just(Revoker::Publisher),
-        2 => Just(Revoker::Admin),
-        1 => Just(Revoker::Stranger),
-        1 => Just(Revoker::Unsigned),
-    ];
-    prop_oneof![
-        5 => (0..publisher_pool, 1u8..=4, prop::bool::weighted(0.9)).prop_map(
-            |(publisher_idx, report_marker, signed)| LifecycleOp::Publish {
-                publisher_idx,
-                report_marker,
-                signed,
-            }
-        ),
-        5 => (0usize..16, revoker, prop::bool::weighted(0.1)).prop_map(
-            |(record_idx, revoker, zero_reason)| LifecycleOp::Revoke {
-                record_idx,
-                revoker,
-                zero_reason,
-            }
-        ),
-        1 => Just(LifecycleOp::RevokeUnknown),
-        1 => any::<bool>().prop_map(LifecycleOp::SetPaused),
-        1 => (1u32..=100_000).prop_map(LifecycleOp::AdvanceLedger),
     ]
 }

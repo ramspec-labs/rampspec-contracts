@@ -7,10 +7,8 @@ use soroban_sdk::{
     testutils::Address as _,
 };
 
-use proptest::prelude::*;
-use rampspec_shared_types::ContractError;
+use rampspec_shared_types::RegistryError;
 use serde_json::Value;
-use soroban_sdk::xdr::{ContractEventBody, Limits, ScSymbol, ScVal, WriteXdr};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn assert_schema<E: Event>(
