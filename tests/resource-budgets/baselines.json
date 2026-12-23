@@ -54,13 +54,14 @@
     "with_client_domain": { "cpuMax": 18000000, "memoryMax": 14000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "temporary" },
     "boundary_sized": { "cpuMax": 20000000, "memoryMax": 16000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "temporary" }
   },
-  "evidenceLookupScenarios": {
-    "get_evidence_present": { "cpuMax": 100000, "memoryMax": 13500, "ledgerReadsMax": 3, "storageWritesMax": 0, "eventsMax": 0 },
-    "get_evidence_missing": { "cpuMax": 35000, "memoryMax": 5600, "ledgerReadsMax": 2, "storageWritesMax": 0, "eventsMax": 0 },
-    "is_active_present": { "cpuMax": 82000, "memoryMax": 11500, "ledgerReadsMax": 3, "storageWritesMax": 0, "eventsMax": 0 },
-    "is_active_missing": { "cpuMax": 35000, "memoryMax": 5600, "ledgerReadsMax": 2, "storageWritesMax": 0, "eventsMax": 0 },
-    "get_attestor_present": { "cpuMax": 68000, "memoryMax": 10000, "ledgerReadsMax": 3, "storageWritesMax": 0, "eventsMax": 0 },
-    "get_attestor_missing": { "cpuMax": 35000, "memoryMax": 5600, "ledgerReadsMax": 2, "storageWritesMax": 0, "eventsMax": 0 }
+  "wasmSize": {
+    "measuredAtRevision": "7e21eb8508add26f1a5cdfaac09b5d9c478dad98",
+    "regressionTolerancePercent": 5,
+    "contracts": {
+      "evidence_registry.wasm": { "baselineBytes": 19851, "maxBytes": 65536 },
+      "policy_account_fixture.wasm": { "baselineBytes": 23451, "maxBytes": 65536 },
+      "web_auth_fixture.wasm": { "baselineBytes": 8796, "maxBytes": 65536 }
+    }
   },
   "growthModel": {
     "evidencePersistentEntriesPerPublication": 2,

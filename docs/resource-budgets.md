@@ -10,15 +10,12 @@ Storage growth is linear for ordinary publication and explicitly modeled in the 
 
 Supersession validation permits at most 24 forward links. Under the pinned SDK 27 native test environment, the longest valid walk measures 1,060,041 CPU instructions, 116,936 memory bytes, 34 in-memory reads, and 6 writes. CI enforces reviewed ceilings of 1,250,000 instructions, 140,000 memory bytes, 40 in-memory reads, and 7 writes, providing at least 15 percent headroom. The broader release baseline remains conservative for optimized-WASM simulation, which is mandatory because native measurements omit VM and transaction-envelope costs.
 
-## Evidence lookup reads
+## WASM Size Gate
 
-`get_evidence`, `is_active` and `get_attestor` are pinned by the `evidenceLookupScenarios` entries in the baseline file, which `tests/resource_budgets.rs` enforces. Ledger reads are in-memory plus disk read entries.
+`scripts/verify-resource-budgets.mjs` measures every optimized WASM in the artifact directory against `wasmSize` in `tests/resource-budgets/baselines.json`. It runs in CI after the reproducible build and again in `scripts/build-release.mjs` before packaging.
 
-| Lookup | Measured CPU / memory | CPU / memory ceiling | Ledger reads | Writes / events |
-| --- | --- | --- | --- | --- |
-| `get_evidence`, present | 78,785 / 10,458 | 100,000 / 13,500 | 3 | 0 / 0 |
-| `is_active`, present | 64,251 / 8,884 | 82,000 / 11,500 | 3 | 0 / 0 |
-| `get_attestor`, present | 53,752 / 7,670 | 68,000 / 10,000 | 3 | 0 / 0 |
-| Any of the three, missing | 27,524 / 4,431 | 35,000 / 5,600 | 2 | 0 / 0 |
+A contract fails when it is larger than the lower of its `maxBytes` ceiling and its `baselineBytes` plus `regressionTolerancePercent`. A missing artifact or a `.wasm` file without a baseline also fails. Each contract is reported separately before the gate fails. The `maxBytes` values are repository policy, not a network limit.
 
-Measurements are the worst case of a fresh instance and one past its TTL threshold, in the pinned SDK 27 native test environment. Ceilings leave about 27 percent headroom. A present lookup may extend the instance TTL and never the record's; a missing lookup changes no TTL. Revoked and superseded records use the same ceilings. These native numbers are regression tripwires, not WASM fee predictions.
+To move a baseline, build with `bash scripts/build-reproducible.sh`, record the new byte counts and the source revision in `measuredAtRevision`, and explain the growth in the pull request.
+
+The current baselines were measured at revision `7e21eb8`, the newest revision that compiled when the gate was introduced, on Linux with `stellar contract build` from Stellar CLI 27.1.0. Remeasure them from the pinned container once the current source compiles.

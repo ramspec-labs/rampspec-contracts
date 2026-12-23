@@ -4,6 +4,7 @@ set -euo pipefail
 temp_dir="$(mktemp -d)"
 trap 'rm -rf "${temp_dir}"' EXIT
 
+node scripts/verify-xdr-roundtrip.mjs artifacts/specs
 bash scripts/build-reproducible.sh "${temp_dir}/wasm"
 node scripts/generate-contract-specs.mjs "${temp_dir}/wasm" "${temp_dir}/specs"
 diff -ru artifacts/specs "${temp_dir}/specs"
