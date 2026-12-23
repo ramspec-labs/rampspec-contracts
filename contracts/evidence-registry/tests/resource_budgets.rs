@@ -6,12 +6,13 @@ use rampspec_shared_types::{
 use serde_json::Value;
 use soroban_sdk::{
     Address, Bytes, BytesN, Env, Map, String, Symbol,
+    address_payload::AddressPayload,
     testutils::{
         Address as _, Events as _, Ledger as _, storage::Instance as _, storage::Persistent as _,
     },
     xdr::ToXdr,
 };
-use web_auth_fixture::{WebAuthFixture, WebAuthFixtureClient};
+use web_auth_fixture::{FixtureMode, WebAuthFixture, WebAuthFixtureClient};
 
 fn input(env: &Env, publisher: &Address, marker: u8) -> EvidenceInput {
     EvidenceInput {
@@ -95,15 +96,19 @@ fn load_baselines() -> Value {
     serde_json::from_str(&raw).expect("valid baselines.json")
 }
 
+/// The web auth fixture requires `G...` accounts for the server and client domain.
+fn account_address(env: &Env, seed: u8) -> Address {
+    AddressPayload::AccountIdPublicKeyEd25519(BytesN::from_array(env, &[seed; 32])).to_address(env)
+}
+
 fn setup_web_auth(env: &Env) -> (WebAuthFixtureClient<'_>, Address, Address, Address) {
     let contract_id = env.register(WebAuthFixture, ());
     let client = WebAuthFixtureClient::new(env, &contract_id);
     let admin = Address::generate(env);
-    let server = Address::generate(env);
+    let server = account_address(env, 1);
     let account = Address::generate(env);
 
-    client.initialize(&admin, &SCHEMA_VERSION);
-    client.configure(&admin, &server, &String::from_str(env, "example.org"));
+    client.initialize(&admin, &FixtureMode::Accept, &0, &u32::MAX);
 
     (client, admin, server, account)
 }
@@ -164,43 +169,47 @@ fn assert_web_auth_scenario(
         .unwrap_or_else(|| panic!("missing memoryMax for {scenario_name}"));
     let writes_max = scenario["storageWritesMax"]
         .as_u64()
-        .unwrap_or_else(|| panic!("missing storageWritesMax for {scenario_name}"))
-        as u32;
+        .and_then(|value| u32::try_from(value).ok())
+        .unwrap_or_else(|| panic!("missing storageWritesMax for {scenario_name}"));
     let events_max = scenario["eventsMax"]
         .as_u64()
-        .unwrap_or_else(|| panic!("missing eventsMax for {scenario_name}"))
-        as usize;
+        .and_then(|value| usize::try_from(value).ok())
+        .unwrap_or_else(|| panic!("missing eventsMax for {scenario_name}"));
 
     env.cost_estimate().budget().reset_tracker();
     client.web_auth_verify(args);
+    // Read before any other call: events and auths describe the last invocation.
+    let events = env.events().all().events().len();
+    let auth_roots = env.auths().len();
+    let resources = env.cost_estimate().resources();
 
     assert_budget(env, cpu_max, memory_max);
 
     let resources = env.cost_estimate().resources();
+    // The host also records one signature nonce for each authorization root.
+    let writes_max = writes_max + u32::try_from(expected_auth_roots).unwrap();
     assert!(
-        resources.write_entries <= writes_max,
-        "{scenario_name}: write_entries {} exceeds {writes_max}",
+        resources.write_entries <= writes_max + auth_writes,
+        "{scenario_name}: write_entries {} exceeds {writes_max} + {auth_writes} auth nonces",
         resources.write_entries
     );
     assert!(
-        env.events().all().len() as usize <= events_max,
+        env.events().all().events().len() <= events_max,
         "{scenario_name}: emitted {} events, max is {events_max}",
-        env.events().all().len()
+        env.events().all().events().len()
     );
     assert!(
-        env.auths().len() >= expected_auth_roots,
-        "{scenario_name}: expected at least {expected_auth_roots} auth roots, got {}",
-        env.auths().len()
+        auth_roots >= expected_auth_roots,
+        "{scenario_name}: expected at least {expected_auth_roots} auth roots, got {auth_roots}"
     );
 
-    let events_before_replay = env.events().all().len();
     assert!(
         client.try_web_auth_verify(args).is_err(),
         "{scenario_name}: replay must be rejected"
     );
     assert_eq!(
-        env.events().all().len(),
-        events_before_replay,
+        env.events().all().events().len(),
+        0,
         "{scenario_name}: failed replay emitted ghost events"
     );
 }
@@ -802,7 +811,7 @@ fn web_auth_verify_stays_within_resource_budgets() {
     {
         let env = Env::default();
         env.mock_all_auths();
-        let (client, _admin, server, account) = setup_web_auth(&env);
+        let (client, server, account) = setup_web_auth(&env);
         let args = build_web_auth_args(
             &env,
             &account,
@@ -820,7 +829,7 @@ fn web_auth_verify_stays_within_resource_budgets() {
         let env = Env::default();
         env.mock_all_auths();
         let (client, _admin, server, account) = setup_web_auth(&env);
-        let client_domain_account = Address::generate(&env);
+        let client_domain_account = account_address(&env, 2);
         let args = build_web_auth_args(
             &env,
             &account,
@@ -838,7 +847,7 @@ fn web_auth_verify_stays_within_resource_budgets() {
         let env = Env::default();
         env.mock_all_auths();
         let (client, _admin, server, account) = setup_web_auth(&env);
-        let client_domain_account = Address::generate(&env);
+        let client_domain_account = account_address(&env, 2);
         let max_nonce = "n".repeat(64);
         let max_web_auth_domain = format!("{}.example.org", "a".repeat(48));
         let max_client_domain = format!("{}.wallet.example.org", "b".repeat(40));
@@ -852,5 +861,56 @@ fn web_auth_verify_stays_within_resource_budgets() {
             Some((&max_client_domain, &client_domain_account)),
         );
         assert_web_auth_scenario(&env, &baselines, "boundary_sized", &client, &args, 3);
+    }
+}
+
+#[test]
+fn longest_revocation_reason_is_hashed_within_budget_without_side_effects() {
+    let (env, contract_id, publisher) = setup();
+    let client = EvidenceRegistryClient::new(&env, &contract_id);
+    let id = client.publish_evidence(&input(&env, &publisher, 1));
+    env.ledger().set_sequence_number(2_000_000);
+    let ttl = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
+    env.set_auths(&[]);
+    let limits = &load_baselines()["contracts"]["evidence_registry.wasm"]["revocation_reason_hash"];
+    let reason = String::from_str(&env, &"r".repeat(256));
+    env.cost_estimate().budget().reset_tracker();
+
+    let reason_hash = client.revocation_reason_hash(&reason);
+
+    assert_budget(
+        &env,
+        limits["cpuMax"].as_u64().unwrap(),
+        limits["memoryMax"].as_u64().unwrap(),
+    );
+    assert_eq!(env.cost_estimate().resources().write_entries, 0);
+    assert!(env.events().all().events().is_empty());
+    assert!(env.auths().is_empty());
+    assert_eq!(
+        env.as_contract(&contract_id, || env.storage().instance().get_ttl()),
+        ttl
+    );
+
+    // The result is what `revoke_evidence` takes, still under authorization.
+    assert!(
+        client
+            .try_revoke_evidence(&id, &reason_hash, &publisher)
+            .is_err()
+    );
+    env.mock_all_auths();
+    client.revoke_evidence(&id, &reason_hash, &publisher);
+    assert!(!client.is_active(&id));
+}
+
+#[test]
+fn unbounded_revocation_reasons_are_rejected() {
+    let (env, contract_id, _publisher) = setup();
+    let client = EvidenceRegistryClient::new(&env, &contract_id);
+    for reason in ["", "line\nbreak", &"r".repeat(257), &"r".repeat(4_096)] {
+        assert_eq!(
+            client.try_revocation_reason_hash(&String::from_str(&env, reason)),
+            Err(Ok(ContractError::InvalidReason))
+        );
+        assert!(env.events().all().events().is_empty());
     }
 }

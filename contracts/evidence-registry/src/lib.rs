@@ -7,11 +7,12 @@ mod supersession;
 mod validation;
 
 use rampspec_shared_types::{
-    AttestorRecord, ContractError, EvidenceInput, EvidenceRecord, EvidenceStatus,
-    EvidenceBatchResult, InitializationManifest, StorageKeyCompatibility, SCHEMA_VERSION,
-    STORAGE_LAYOUT_VERSION,
+    AttestorMetadataRecord, AttestorRecord, ContractError, EvidenceInput, EvidenceRecord,
+    EvidenceStatus, SCHEMA_VERSION,
 };
-use soroban_sdk::{Address, BytesN, Env, Vec, Symbol, contract, contractevent, contractimpl, xdr::ToXdr};
+use soroban_sdk::{Address, BytesN, Env, String, contract, contractevent, contractimpl};
+
+pub use validation::evidence_metadata_commitment;
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -38,6 +39,15 @@ pub struct AttestorSet {
     pub attestor: Address,
     pub enabled: bool,
     pub metadata_hash: BytesN<32>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AttestorMetadataCommitted {
+    #[topic]
+    pub attestor: Address,
+    pub version: u32,
+    pub commitment: BytesN<32>,
 }
 
 #[contractevent]
@@ -200,9 +210,7 @@ impl EvidenceRegistry {
         metadata_hash: BytesN<32>,
     ) -> Result<(), ContractError> {
         storage::admin(&env)?.require_auth();
-        if metadata_hash.to_array() == [0; 32] {
-            return Err(ContractError::InvalidHash);
-        }
+        validation::validate_commitment(&metadata_hash)?;
 
         let existing = storage::attestor(&env, &attestor);
         if existing
@@ -255,6 +263,80 @@ impl EvidenceRegistry {
         }
         .publish(&env);
         Ok(())
+    }
+
+    /// Commits the next version of an attestor's reviewed off-chain metadata.
+    ///
+    /// Versions start at 1 and advance by exactly one. Resubmitting the current
+    /// version and commitment is a no-op. The attestor record's `metadata_hash`
+    /// is kept equal to the commitment; its enabled flag is not changed.
+    pub fn commit_attestor_metadata(
+        env: Env,
+        attestor: Address,
+        version: u32,
+        commitment: BytesN<32>,
+    ) -> Result<(), ContractError> {
+        storage::admin(&env)?.require_auth();
+        validation::validate_metadata_version(version)?;
+        validation::validate_commitment(&commitment)?;
+        let mut record =
+            storage::attestor(&env, &attestor).ok_or(ContractError::AttestorNotRegistered)?;
+        let current = storage::attestor_metadata(&env, &attestor);
+        if current.as_ref().is_some_and(|metadata| {
+            metadata.version == version
+                && metadata.commitment == commitment
+                && record.metadata_hash == commitment
+        }) {
+            return Ok(());
+        }
+        if version != current.map_or(1, |metadata| metadata.version + 1) {
+            return Err(ContractError::StaleMetadataVersion);
+        }
+
+        let ledger = env.ledger().sequence();
+        let record_changed = record.metadata_hash != commitment;
+        if record_changed {
+            record.metadata_hash = commitment.clone();
+            record.updated_ledger = ledger;
+            storage::set_attestor(&env, &record);
+        } else {
+            storage::extend_attestor_ttl(&env, &attestor);
+        }
+        storage::set_attestor_metadata(
+            &env,
+            &attestor,
+            &AttestorMetadataRecord {
+                version,
+                commitment: commitment.clone(),
+                committed_ledger: ledger,
+            },
+        );
+        if record_changed {
+            AttestorSet {
+                attestor: attestor.clone(),
+                enabled: record.enabled,
+                metadata_hash: commitment.clone(),
+            }
+            .publish(&env);
+        }
+        AttestorMetadataCommitted {
+            attestor,
+            version,
+            commitment,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Returns the last versioned commitment. It is superseded if it differs from
+    /// the attestor record's `metadata_hash`, which `register_attestor` can change.
+    #[must_use]
+    pub fn get_attestor_metadata(env: Env, attestor: Address) -> Option<AttestorMetadataRecord> {
+        let metadata = storage::attestor_metadata(&env, &attestor);
+        if metadata.is_some() {
+            storage::extend_instance_ttl(&env);
+        }
+        metadata
     }
 
     pub fn publish_evidence(env: Env, input: EvidenceInput) -> Result<BytesN<32>, ContractError> {
@@ -422,6 +504,14 @@ impl EvidenceRegistry {
             storage::extend_instance_ttl(&env);
         }
         record.is_some_and(|value| value.status == EvidenceStatus::Active)
+    }
+
+    /// Derives the `reason_hash` for `revoke_evidence` from bounded reason text.
+    ///
+    /// Read-only: no authorization, storage, TTL change or event. Simulate the
+    /// call; submitting it as a transaction would publish the reason text.
+    pub fn revocation_reason_hash(env: Env, reason: String) -> Result<BytesN<32>, ContractError> {
+        validation::revocation_reason_hash(&env, &reason)
     }
 
     pub fn revoke_evidence(
@@ -2313,6 +2403,8 @@ mod tests {
                 assert_eq!(env.events().all().events().len(), event_count);
             }
         }
+    }
+
     #[test]
     fn get_pending_admin_returns_none_when_no_proposal_exists() {
         let (env, contract_id, admin) = setup();
@@ -2392,7 +2484,7 @@ mod tests {
 
         let pending = Address::generate(&env);
         client.propose_admin(&pending);
-        env.ledger().set_sequence_number(3_000_000);
+        env.ledger().set_sequence_number(4_000_000);
         let ttl_with_pending = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
         assert!(ttl_with_pending < storage::INSTANCE_TTL_THRESHOLD);
         client.get_pending_admin();
@@ -2415,7 +2507,7 @@ mod tests {
         let (env, contract_id, admin) = setup();
         let client = EvidenceRegistryClient::new(&env, &contract_id);
         client.initialize(&admin, &SCHEMA_VERSION);
-        assert_eq!(client.is_paused(), Ok(false));
+        assert!(!client.is_paused());
     }
 
     #[test]
@@ -2424,7 +2516,7 @@ mod tests {
         let client = EvidenceRegistryClient::new(&env, &contract_id);
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
-        assert_eq!(client.is_paused(), Ok(true));
+        assert!(client.is_paused());
     }
 
     #[test]
@@ -2434,7 +2526,7 @@ mod tests {
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
         client.set_paused(&false);
-        assert_eq!(client.is_paused(), Ok(false));
+        assert!(!client.is_paused());
     }
 
     #[test]
@@ -2444,7 +2536,7 @@ mod tests {
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
         env.set_auths(&[]);
-        assert_eq!(client.is_paused(), Ok(true));
+        assert!(client.is_paused());
     }
 
     #[test]
@@ -2454,7 +2546,7 @@ mod tests {
         client.initialize(&admin, &SCHEMA_VERSION);
         client.set_paused(&true);
         env.set_auths(&[]);
-        assert_eq!(client.is_paused(), Ok(true));
+        assert!(client.is_paused());
     }
 
     #[test]

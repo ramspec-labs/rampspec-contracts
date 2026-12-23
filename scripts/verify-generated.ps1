@@ -4,6 +4,8 @@ $wasmDirectory = Join-Path $temporaryRoot "wasm"
 $specDirectory = Join-Path $temporaryRoot "specs"
 
 try {
+    node scripts\verify-xdr-roundtrip.mjs artifacts\specs
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     .\scripts\build-reproducible.ps1 -OutputDirectory $wasmDirectory
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     node scripts\generate-contract-specs.mjs $wasmDirectory $specDirectory

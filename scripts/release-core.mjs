@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
+import { verifyAbiMigrations } from "./abi-migration-core.mjs";
+import { verifyProvenance } from "./provenance-core.mjs";
 
 export const sha256 = (content) => createHash("sha256").update(content).digest("hex");
 
@@ -13,6 +15,8 @@ export async function filesUnder(root) {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) await visit(path);
       else if (entry.isFile()) files.push(path);
+      // A link or special file would otherwise ship without a checksum.
+      else throw new Error(`unsupported file type: ${path}`);
     }
   }
   await visit(resolve(root));
@@ -63,5 +67,11 @@ export async function verifyReleaseBundle(root) {
   if (manifest.status === "released" && (manifest.sourceDirty || !manifest.securityCleared || !manifest.testnetManifest || !manifest.signedTag)) {
     throw new Error("released bundle lacks mandatory gates");
   }
+  await verifyProvenance(base, manifest, actual);
+  await verifyAbiMigrations({
+    specDirectory: join(base, "specs"),
+    ledgerPath: join(base, "abi-ledger.json"),
+    notesPath: join(base, "migration-notes.md"),
+  });
   return manifest;
 }

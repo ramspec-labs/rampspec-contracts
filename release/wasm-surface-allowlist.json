@@ -1,0 +1,534 @@
+{
+  "schemaVersion": 1,
+  "contracts": {
+    "evidence-registry": {
+      "kind": "production",
+      "exports": [
+        "accept_admin",
+        "cancel_admin_transfer",
+        "get_attestor",
+        "get_evidence",
+        "initialize",
+        "is_active",
+        "maintain_attestor",
+        "maintain_evidence",
+        "maintain_supersession_chain",
+        "propose_admin",
+        "publish_evidence",
+        "register_attestor",
+        "revoke_evidence",
+        "schema_version",
+        "set_attestor_enabled",
+        "set_paused",
+        "supersede_evidence",
+        "upgrade"
+      ],
+      "internalExports": [
+        {
+          "name": "_",
+          "kind": "global"
+        },
+        {
+          "name": "__data_end",
+          "kind": "global"
+        },
+        {
+          "name": "__heap_base",
+          "kind": "global"
+        },
+        {
+          "name": "memory",
+          "kind": "memory"
+        }
+      ],
+      "imports": [
+        {
+          "module": "a",
+          "name": "0",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "2",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "3",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "4",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "8",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "_",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "e",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "j",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "m",
+          "kind": "function"
+        },
+        {
+          "module": "c",
+          "name": "_",
+          "kind": "function"
+        },
+        {
+          "module": "i",
+          "name": "0",
+          "kind": "function"
+        },
+        {
+          "module": "i",
+          "name": "_",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "0",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "2",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "6",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "7",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "8",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "_",
+          "kind": "function"
+        },
+        {
+          "module": "m",
+          "name": "9",
+          "kind": "function"
+        },
+        {
+          "module": "m",
+          "name": "a",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "3",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "g",
+          "kind": "function"
+        },
+        {
+          "module": "x",
+          "name": "0",
+          "kind": "function"
+        },
+        {
+          "module": "x",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "x",
+          "name": "3",
+          "kind": "function"
+        }
+      ]
+    },
+    "policy-account-fixture": {
+      "kind": "fixture",
+      "exports": [
+        "__check_auth",
+        "config",
+        "config_version",
+        "initialize",
+        "is_test_only",
+        "passkey_supported",
+        "policy_commitment",
+        "schema_version",
+        "set_controls",
+        "set_passkeys",
+        "set_signers"
+      ],
+      "internalExports": [
+        {
+          "name": "_",
+          "kind": "global"
+        },
+        {
+          "name": "__data_end",
+          "kind": "global"
+        },
+        {
+          "name": "__heap_base",
+          "kind": "global"
+        },
+        {
+          "name": "memory",
+          "kind": "memory"
+        }
+      ],
+      "imports": [
+        {
+          "module": "a",
+          "name": "0",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "3",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "8",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "_",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "e",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "j",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "m",
+          "kind": "function"
+        },
+        {
+          "module": "c",
+          "name": "0",
+          "kind": "function"
+        },
+        {
+          "module": "c",
+          "name": "3",
+          "kind": "function"
+        },
+        {
+          "module": "c",
+          "name": "_",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "0",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "7",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "_",
+          "kind": "function"
+        },
+        {
+          "module": "m",
+          "name": "9",
+          "kind": "function"
+        },
+        {
+          "module": "m",
+          "name": "a",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "3",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "6",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "_",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "a",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "d",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "g",
+          "kind": "function"
+        },
+        {
+          "module": "x",
+          "name": "0",
+          "kind": "function"
+        },
+        {
+          "module": "x",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "x",
+          "name": "3",
+          "kind": "function"
+        }
+      ]
+    },
+    "web-auth-fixture": {
+      "kind": "fixture",
+      "exports": [
+        "config",
+        "config_generation",
+        "configure",
+        "initialize",
+        "is_nonce_consumed",
+        "is_test_only",
+        "reset_nonce",
+        "schema_version",
+        "sep_version",
+        "web_auth_verify"
+      ],
+      "internalExports": [
+        {
+          "name": "_",
+          "kind": "global"
+        },
+        {
+          "name": "__data_end",
+          "kind": "global"
+        },
+        {
+          "name": "__heap_base",
+          "kind": "global"
+        },
+        {
+          "name": "memory",
+          "kind": "memory"
+        }
+      ],
+      "imports": [
+        {
+          "module": "a",
+          "name": "0",
+          "kind": "function"
+        },
+        {
+          "module": "a",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "6",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "8",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "b",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "c",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "f",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "i",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "j",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "k",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "m",
+          "kind": "function"
+        },
+        {
+          "module": "b",
+          "name": "n",
+          "kind": "function"
+        },
+        {
+          "module": "c",
+          "name": "_",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "0",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "2",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "7",
+          "kind": "function"
+        },
+        {
+          "module": "l",
+          "name": "_",
+          "kind": "function"
+        },
+        {
+          "module": "m",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "m",
+          "name": "3",
+          "kind": "function"
+        },
+        {
+          "module": "m",
+          "name": "4",
+          "kind": "function"
+        },
+        {
+          "module": "m",
+          "name": "9",
+          "kind": "function"
+        },
+        {
+          "module": "m",
+          "name": "a",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "3",
+          "kind": "function"
+        },
+        {
+          "module": "v",
+          "name": "g",
+          "kind": "function"
+        },
+        {
+          "module": "x",
+          "name": "1",
+          "kind": "function"
+        },
+        {
+          "module": "x",
+          "name": "3",
+          "kind": "function"
+        }
+      ]
+    }
+  }
+}

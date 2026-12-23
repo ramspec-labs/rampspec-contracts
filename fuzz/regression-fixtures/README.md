@@ -6,15 +6,22 @@ This directory contains minimized, reviewed fuzz inputs that have been accepted 
 
 ```
 regression-fixtures/
+├── evidence_event_xdr/
+│   └── [descriptive-name].bin
 ├── decode_evidence/
 │   └── [descriptive-name].bin
 ├── evidence_id_encoding/
 │   └── [descriptive-name].bin
 ├── upgrade_inputs/
 │   └── [descriptive-name].bin
-└── registry_transitions/
+├── registry_transitions/
+│   └── [descriptive-name].bin
+└── web_auth_arguments/
     └── [descriptive-name].bin
 ```
+
+Inputs under `web_auth_arguments/` are replayed by
+`cargo test -p web-auth-fixture --test argument_decoding`.
 
 ## Adding a Regression Fixture
 

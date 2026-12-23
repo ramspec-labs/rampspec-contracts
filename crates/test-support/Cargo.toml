@@ -6,6 +6,7 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
+proptest = "=1.11.0"
 soroban-sdk = { workspace = true, features = ["testutils"] }
 
 [lints]

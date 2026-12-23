@@ -1,12 +1,19 @@
 #![no_std]
 
-use soroban_sdk::{Address, BytesN, Vec, contracterror, contracttype};
+use soroban_sdk::{Address, BytesN, Symbol, contracterror, contracttype};
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const STORAGE_LAYOUT_VERSION: u32 = 1;
 pub const MAX_SCORE_BPS: u32 = 10_000;
 pub const SUPPORTED_PROTOCOL_BITMAP: u64 = 0x00ff;
+/// Highest accepted attestor metadata commitment version.
+pub const MAX_ATTESTOR_METADATA_VERSION: u32 = 65_535;
 pub const EVIDENCE_ID_DOMAIN: &[u8; 20] = b"rampspec-evidence-v1";
+/// Domain tag that separates evidence metadata commitments from other 32-byte hashes.
+pub const EVIDENCE_METADATA_DOMAIN: &[u8; 29] = b"rampspec-evidence-metadata-v1";
+/// Domain tag for revocation reason commitments.
+pub const REVOCATION_REASON_DOMAIN: &[u8; 29] = b"rampspec-revocation-reason-v1";
+pub const MAX_REVOCATION_REASON_BYTES: u32 = 256;
 
 pub type Hash32 = BytesN<32>;
 pub type EvidenceId = BytesN<32>;
@@ -31,6 +38,31 @@ pub enum ContractError {
     AdminProposalMissing = 14,
     UpgradeNotAllowed = 15,
     AdminProposalExpired = 16,
+    // 17 and 18 are left free for changes under review.
+    InvalidReason = 19,
+}
+
+impl ContractError {
+    /// Reviewed name and code of every error, checked against the published spec.
+    pub const SNAPSHOT_DISCRIMINANTS: &'static [(&'static str, u32)] = &[
+        ("AlreadyInitialized", Self::AlreadyInitialized as u32),
+        ("NotInitialized", Self::NotInitialized as u32),
+        ("Unauthorized", Self::Unauthorized as u32),
+        ("Paused", Self::Paused as u32),
+        ("InvalidHash", Self::InvalidHash as u32),
+        ("InvalidCounts", Self::InvalidCounts as u32),
+        ("InvalidScore", Self::InvalidScore as u32),
+        ("AttestorNotRegistered", Self::AttestorNotRegistered as u32),
+        ("AttestorDisabled", Self::AttestorDisabled as u32),
+        ("EvidenceAlreadyExists", Self::EvidenceAlreadyExists as u32),
+        ("EvidenceNotFound", Self::EvidenceNotFound as u32),
+        ("EvidenceNotActive", Self::EvidenceNotActive as u32),
+        ("InvalidSupersession", Self::InvalidSupersession as u32),
+        ("AdminProposalMissing", Self::AdminProposalMissing as u32),
+        ("UpgradeNotAllowed", Self::UpgradeNotAllowed as u32),
+        ("AdminProposalExpired", Self::AdminProposalExpired as u32),
+        ("InvalidReason", Self::InvalidReason as u32),
+    ];
 }
 
 #[contracttype]
@@ -123,6 +155,15 @@ pub struct AttestorRecord {
     pub updated_ledger: u32,
 }
 
+/// Versioned commitment to an attestor's reviewed off-chain metadata.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AttestorMetadataRecord {
+    pub version: u32,
+    pub commitment: BytesN<32>,
+    pub committed_ledger: u32,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InitializationManifest {
@@ -168,6 +209,53 @@ pub enum PersistentKeyV1 {
     Evidence(BytesN<32>),
     ActiveReport(Address, BytesN<32>, NetworkKind),
     SupersededBy(BytesN<32>),
+    AttestorMetadata(Address),
+}
+
+impl ContractError {
+    /// Exhaustive compile-time check ensuring every variant has a reviewed name.
+    #[must_use]
+    pub const fn variant_name(self) -> &'static str {
+        match self {
+            // Keep this match exhaustive (no wildcard `_` arm) so new variants fail to compile
+            // until explicitly added here and to `SNAPSHOT_DISCRIMINANTS`.
+            Self::AlreadyInitialized => "AlreadyInitialized",
+            Self::NotInitialized => "NotInitialized",
+            Self::Unauthorized => "Unauthorized",
+            Self::Paused => "Paused",
+            Self::InvalidHash => "InvalidHash",
+            Self::InvalidCounts => "InvalidCounts",
+            Self::InvalidScore => "InvalidScore",
+            Self::AttestorNotRegistered => "AttestorNotRegistered",
+            Self::AttestorDisabled => "AttestorDisabled",
+            Self::EvidenceAlreadyExists => "EvidenceAlreadyExists",
+            Self::EvidenceNotFound => "EvidenceNotFound",
+            Self::EvidenceNotActive => "EvidenceNotActive",
+            Self::InvalidSupersession => "InvalidSupersession",
+            Self::AdminProposalMissing => "AdminProposalMissing",
+            Self::UpgradeNotAllowed => "UpgradeNotAllowed",
+            Self::AdminProposalExpired => "AdminProposalExpired",
+        }
+    }
+
+    pub const SNAPSHOT_DISCRIMINANTS: &'static [(&'static str, u32)] = &[
+        ("AlreadyInitialized", Self::AlreadyInitialized as u32),
+        ("NotInitialized", Self::NotInitialized as u32),
+        ("Unauthorized", Self::Unauthorized as u32),
+        ("Paused", Self::Paused as u32),
+        ("InvalidHash", Self::InvalidHash as u32),
+        ("InvalidCounts", Self::InvalidCounts as u32),
+        ("InvalidScore", Self::InvalidScore as u32),
+        ("AttestorNotRegistered", Self::AttestorNotRegistered as u32),
+        ("AttestorDisabled", Self::AttestorDisabled as u32),
+        ("EvidenceAlreadyExists", Self::EvidenceAlreadyExists as u32),
+        ("EvidenceNotFound", Self::EvidenceNotFound as u32),
+        ("EvidenceNotActive", Self::EvidenceNotActive as u32),
+        ("InvalidSupersession", Self::InvalidSupersession as u32),
+        ("AdminProposalMissing", Self::AdminProposalMissing as u32),
+        ("UpgradeNotAllowed", Self::UpgradeNotAllowed as u32),
+        ("AdminProposalExpired", Self::AdminProposalExpired as u32),
+    ];
 }
 
 #[cfg(test)]
@@ -243,49 +331,11 @@ mod tests {
             (ContractError::AdminProposalMissing, 14),
             (ContractError::UpgradeNotAllowed, 15),
             (ContractError::AdminProposalExpired, 16),
+            (ContractError::InvalidReason, 19),
         ];
 
         for (error, expected) in cases {
             assert_eq!(error as u32, expected);
         }
     }
-}
-
-impl RegistryError {
-    /// Exhaustive compile-time check ensuring every variant has a reviewed name and numeric code.
-    pub const fn variant_name(self) -> &'static str {
-        match self {
-            // Keep this match exhaustive (no wildcard `_` arm) so new variants fail to compile
-            // until explicitly added to `SNAPSHOT_DISCRIMINANTS`.
-            Self::AlreadyInitialized => "AlreadyInitialized",
-            Self::NotInitialized => "NotInitialized",
-            Self::Unauthorized => "Unauthorized",
-            Self::Paused => "Paused",
-            Self::AttestorAlreadyRegistered => "AttestorAlreadyRegistered",
-            Self::AttestorNotFound => "AttestorNotFound",
-            Self::AttestorDisabled => "AttestorDisabled",
-            Self::EvidenceAlreadyExists => "EvidenceAlreadyExists",
-            Self::EvidenceNotFound => "EvidenceNotFound",
-            Self::EvidenceNotActive => "EvidenceNotActive",
-            Self::InvalidInput => "InvalidInput",
-            Self::PendingAdminNotFound => "PendingAdminNotFound",
-            // ...include every remaining variant in RegistryError...
-        }
-    }
-
-    pub const SNAPSHOT_DISCRIMINANTS: &'static [(&'static str, u32)] = &[
-        ("AlreadyInitialized", Self::AlreadyInitialized as u32),
-        ("NotInitialized", Self::NotInitialized as u32),
-        ("Unauthorized", Self::Unauthorized as u32),
-        ("Paused", Self::Paused as u32),
-        ("AttestorAlreadyRegistered", Self::AttestorAlreadyRegistered as u32),
-        ("AttestorNotFound", Self::AttestorNotFound as u32),
-        ("AttestorDisabled", Self::AttestorDisabled as u32),
-        ("EvidenceAlreadyExists", Self::EvidenceAlreadyExists as u32),
-        ("EvidenceNotFound", Self::EvidenceNotFound as u32),
-        ("EvidenceNotActive", Self::EvidenceNotActive as u32),
-        ("InvalidInput", Self::InvalidInput as u32),
-        ("PendingAdminNotFound", Self::PendingAdminNotFound as u32),
-        // ...mirror every variant in exact numeric order...
-    ];
 }

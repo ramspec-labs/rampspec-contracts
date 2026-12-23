@@ -7,16 +7,21 @@
     "evidence_registry.wasm": {
       "accept_admin": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 2, "eventsMax": 1, "ttl": "instance" },
       "cancel_admin_transfer": { "cpuMax": 10000000, "memoryMax": 8000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "instance" },
+      "commit_attestor_metadata": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 2, "eventsMax": 2, "ttl": "persistent" },
       "get_attestor": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "instance" },
+      "get_attestor_metadata": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "instance" },
       "get_evidence": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "instance" },
+      "get_pending_admin": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "instance" },
       "initialize": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 4, "eventsMax": 1, "ttl": "instance" },
       "is_active": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "instance" },
+      "is_paused": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "instance" },
       "maintain_attestor": { "cpuMax": 10000000, "memoryMax": 8000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "persistent" },
       "maintain_evidence": { "cpuMax": 10000000, "memoryMax": 8000000, "storageWritesMax": 1, "eventsMax": 0, "ttl": "persistent" },
       "maintain_supersession_chain": { "cpuMax": 80000000, "memoryMax": 64000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "persistent" },
       "propose_admin": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "instance" },
       "publish_evidence": { "cpuMax": 20000000, "memoryMax": 16000000, "storageWritesMax": 2, "eventsMax": 1, "ttl": "persistent" },
       "register_attestor": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "persistent" },
+      "revocation_reason_hash": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "none" },
       "revoke_evidence": { "cpuMax": 20000000, "memoryMax": 16000000, "storageWritesMax": 2, "eventsMax": 1, "ttl": "persistent" },
       "schema_version": { "cpuMax": 2000000, "memoryMax": 2000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "instance" },
       "set_attestor_enabled": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "persistent" },
@@ -27,6 +32,7 @@
     "policy_account_fixture.wasm": {
       "__check_auth": { "cpuMax": 30000000, "memoryMax": 24000000, "storageWritesMax": 1, "eventsMax": 0, "ttl": "temporary" },
       "config": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "none" },
+      "config_version": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "none" },
       "initialize": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 2, "eventsMax": 1, "ttl": "instance" },
       "is_test_only": { "cpuMax": 2000000, "memoryMax": 2000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "none" },
       "passkey_supported": { "cpuMax": 2000000, "memoryMax": 2000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "none" },
@@ -39,8 +45,8 @@
     "web_auth_fixture.wasm": {
       "config": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "none" },
       "config_generation": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "none" },
-      "configure": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "instance" },
-      "initialize": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "instance" },
+      "configure": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 2, "eventsMax": 1, "ttl": "instance" },
+      "initialize": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 2, "eventsMax": 1, "ttl": "instance" },
       "is_nonce_consumed": { "cpuMax": 5000000, "memoryMax": 5000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "none" },
       "is_test_only": { "cpuMax": 2000000, "memoryMax": 2000000, "storageWritesMax": 0, "eventsMax": 0, "ttl": "none" },
       "reset_nonce": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "temporary" },
@@ -53,6 +59,13 @@
     "mandatory_only": { "cpuMax": 15000000, "memoryMax": 12000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "temporary" },
     "with_client_domain": { "cpuMax": 18000000, "memoryMax": 14000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "temporary" },
     "boundary_sized": { "cpuMax": 20000000, "memoryMax": 16000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "temporary" }
+  },
+  "evidenceMaintenanceScenarios": {
+    "healthy_index": { "cpuMax": 2000000, "memoryMax": 2000000, "storageWritesMax": 1, "writeBytesMax": 100, "eventsMax": 0 },
+    "missing_index": { "cpuMax": 2000000, "memoryMax": 2000000, "storageWritesMax": 2, "writeBytesMax": 400, "eventsMax": 0 },
+    "conflicting_index": { "cpuMax": 2000000, "memoryMax": 2000000, "storageWritesMax": 1, "writeBytesMax": 100, "eventsMax": 0 },
+    "terminal_record": { "cpuMax": 2000000, "memoryMax": 2000000, "storageWritesMax": 1, "writeBytesMax": 100, "eventsMax": 0 },
+    "unknown_record": { "cpuMax": 2000000, "memoryMax": 2000000, "storageWritesMax": 1, "writeBytesMax": 100, "eventsMax": 0 }
   },
   "growthModel": {
     "evidencePersistentEntriesPerPublication": 2,

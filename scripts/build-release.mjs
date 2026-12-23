@@ -2,6 +2,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { validateFindingsRegister } from "./security-readiness-core.mjs";
+import { verifyAbiMigrations } from "./abi-migration-core.mjs";
+import { provenanceSubjects } from "./provenance-core.mjs";
 import { checksumRecords, renderChecksums, sha256, verifyReleaseBundle } from "./release-core.mjs";
 
 function option(name) {
@@ -32,6 +34,12 @@ if (testnetManifest) {
 if (signTag && candidate) throw new Error("candidate bundles cannot create signed tags");
 if (!candidate && !signTag) throw new Error("released bundles require --sign-tag");
 
+await verifyAbiMigrations({
+  specDirectory: "artifacts/specs",
+  ledgerPath: "release/abi-ledger.json",
+  notesPath: "release/migration-notes.md",
+});
+
 await mkdir(output, { recursive: true });
 const wasmDirectory = join(output, "wasm");
 if (process.platform === "win32") {
@@ -48,6 +56,7 @@ for (const [name, entry] of Object.entries(specManifest.contracts)) {
     throw new Error(`${name} build does not match the canonical release WASM hash; use the pinned Linux container`);
   }
 }
+execFileSync("node", ["scripts/verify-resource-budgets.mjs", wasmDirectory], { stdio: "inherit" });
 async function copyTracked(prefix, destination) {
   const files = execFileSync("git", ["ls-files", prefix], { encoding: "utf8" }).trim().split(/\r?\n/).filter(Boolean);
   if (files.length === 0) throw new Error(`no tracked release files found under ${prefix}`);
@@ -98,6 +107,7 @@ for (const directory of ["deployments", "docs", "fixtures", "security", "tests/r
   await copyTracked(directory, join(output, "evidence", directory.replaceAll("/", "-")));
 }
 await cp("release/migration-notes.md", join(output, "migration-notes.md"));
+await cp("release/abi-ledger.json", join(output, "abi-ledger.json"));
 await cp("release/release-manifest.schema.json", join(output, "evidence", "release-manifest.schema.json"));
 if (testnetManifest) await cp(resolve(testnetManifest), join(output, "testnet-manifest.json"));
 execFileSync("git", ["archive", "--format=tar", `--output=${join(output, "source.tar")}`, "HEAD"]);
@@ -131,8 +141,8 @@ await writeFile(join(output, "sbom.spdx.json"), `${JSON.stringify({
   creationInfo: { created: createdAt, creators: ["Tool: scripts/build-release.mjs"] }, packages,
 }, null, 2)}\n`, "utf8");
 const buildMetadata = JSON.parse(await readFile(join(wasmDirectory, "provenance.json"), "utf8"));
-await writeFile(join(output, "provenance.json"), `${JSON.stringify({
-  schemaVersion: 1, sourceRevision, sourceDirty: dirty, version, createdAt,
+const provenance = {
+  schemaVersion: 2, sourceRevision, sourceDirty: dirty, version, createdAt,
   toolchain: {
     rust: execFileSync("rustc", ["--version"], { encoding: "utf8" }).trim(),
     cargo: execFileSync("cargo", ["--version"], { encoding: "utf8" }).trim(),
@@ -142,7 +152,13 @@ await writeFile(join(output, "provenance.json"), `${JSON.stringify({
   },
   wasmSha256: Object.fromEntries(Object.entries(specManifest.contracts).map(([name, entry]) => [name, entry.wasmSha256])),
   generatedSpecs: specManifest,
-}, null, 2)}\n`, "utf8");
+};
+// Writes provenance over the current payload; call again whenever an artifact is added.
+async function writeProvenance() {
+  const subjects = provenanceSubjects(await checksumRecords(output));
+  await writeFile(join(output, "provenance.json"), `${JSON.stringify({ ...provenance, subjects }, null, 2)}\n`, "utf8");
+}
+await writeProvenance();
 const records = await checksumRecords(output, new Set(["checksums.sha256", "release-manifest.json"]));
 const checksumContent = renderChecksums(records);
 await writeFile(join(output, "checksums.sha256"), checksumContent, "utf8");
@@ -164,6 +180,7 @@ if (signTag) {
   execFileSync("git", ["tag", "-s", `v${version}`, "-m", `RampSpec contracts v${version}`], { stdio: "inherit" });
   const signedTag = execFileSync("git", ["cat-file", "tag", `v${version}`]);
   await writeFile(join(output, "signed-tag.txt"), signedTag);
+  await writeProvenance();
   const signedRecords = await checksumRecords(output, new Set(["checksums.sha256", "release-manifest.json"]));
   const signedChecksums = renderChecksums(signedRecords);
   await writeFile(join(output, "checksums.sha256"), signedChecksums, "utf8");

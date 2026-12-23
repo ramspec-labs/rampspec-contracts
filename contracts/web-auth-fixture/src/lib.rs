@@ -1,9 +1,15 @@
 #![no_std]
-#![allow(clippy::missing_errors_doc, clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::fn_params_excessive_bools, clippy::must_use_candidate)]
+#![allow(
+    clippy::missing_errors_doc,
+    clippy::needless_pass_by_value,
+    clippy::too_many_arguments,
+    clippy::fn_params_excessive_bools,
+    clippy::must_use_candidate
+)]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, Address, BytesN, Env, Map,
-    String, Symbol,
+    Address, BytesN, Env, Map, String, Symbol, contract, contracterror, contractevent,
+    contractimpl, contracttype,
 };
 
 pub const SEP_45_VERSION: &str = "0.1.1";
@@ -86,9 +92,19 @@ pub struct FixtureNonceReset {
 #[contract]
 pub struct WebAuthFixture;
 
+// `Map::get` panics when a value is not a string, so hostile maps are read with
+// `try_get` and refused with a contract error.
+fn optional(
+    args: &Map<Symbol, String>,
+    env: &Env,
+    name: &str,
+) -> Result<Option<String>, WebAuthError> {
+    args.try_get(Symbol::new(env, name))
+        .map_err(|_| WebAuthError::MalformedArgument)
+}
+
 fn required(args: &Map<Symbol, String>, env: &Env, name: &str) -> Result<String, WebAuthError> {
-    args.get(Symbol::new(env, name))
-        .ok_or(WebAuthError::MissingArgument)
+    optional(args, env, name)?.ok_or(WebAuthError::MissingArgument)
 }
 
 fn nonce_hash(env: &Env, nonce: &String) -> BytesN<32> {
@@ -139,77 +155,54 @@ fn validate_domain(value: &String, max_length: u32) -> Result<(), WebAuthError> 
     Ok(())
 }
 
-fn validate_domain(value: &String) -> Result<(), WebAuthError> {
-    validate_text(value, 253)?;
-    let bytes = value.to_bytes();
-    let mut label_len = 0u32;
-    for byte in bytes.iter() {
-        if byte == b'.' {
-            if label_len == 0 || label_len > 63 {
-                return Err(WebAuthError::MalformedArgument);
+// CRC16-XModem, the strkey checksum.
+fn crc16(data: &[u8]) -> u16 {
+    data.iter().fold(0, |crc, byte| {
+        (0..8).fold(crc ^ (u16::from(*byte) << 8), |crc, _| {
+            if crc & 0x8000 == 0 {
+                crc << 1
+            } else {
+                (crc << 1) ^ 0x1021
             }
-            label_len = 0;
-        } else {
-            label_len = label_len.saturating_add(1);
-        }
-    }
-    if label_len == 0 || label_len > 63 {
-        return Err(WebAuthError::MalformedArgument);
-    }
-    Ok(())
+        })
+    })
 }
 
-fn validate_nonce(value: &String) -> Result<(), WebAuthError> {
-    validate_text(value, 128)?;
-    let bytes = value.to_bytes();
-    if bytes.get(0).map(|b| b.is_ascii_whitespace()).unwrap_or(true)
-        || bytes
-            .get(bytes.len().saturating_sub(1))
-            .map(|b| b.is_ascii_whitespace())
-            .unwrap_or(true)
-    {
-        return Err(WebAuthError::MalformedArgument);
-    }
-    Ok(())
-}
-
-fn validate_domain(value: &String) -> Result<(), WebAuthError> {
-    validate_text(value, 253)?;
-    let bytes = value.to_bytes();
-    let mut label_len = 0u32;
-    for byte in bytes.iter() {
-        if byte == b'.' {
-            if label_len == 0 || label_len > 63 {
-                return Err(WebAuthError::MalformedArgument);
-            }
-            label_len = 0;
-        } else {
-            label_len = label_len.saturating_add(1);
-        }
-    }
-    if label_len == 0 || label_len > 63 {
-        return Err(WebAuthError::MalformedArgument);
-    }
-    Ok(())
-}
-
-fn validate_nonce(value: &String) -> Result<(), WebAuthError> {
-    validate_text(value, 128)?;
-    let bytes = value.to_bytes();
-    if bytes.get(0).map(|b| b.is_ascii_whitespace()).unwrap_or(true)
-        || bytes
-            .get(bytes.len().saturating_sub(1))
-            .map(|b| b.is_ascii_whitespace())
-            .unwrap_or(true)
-    {
-        return Err(WebAuthError::MalformedArgument);
-    }
-    Ok(())
-}
-
+// `Address::from_string` traps on an invalid strkey, so the alphabet, version
+// byte and checksum are verified first. 56 base32 characters hold exactly the
+// version byte, the 32 byte key and the little endian checksum.
 fn validate_address(value: &String, prefix: u8) -> Result<(), WebAuthError> {
-    let bytes = value.to_bytes();
-    if bytes.len() != 56 || bytes.get(0).unwrap() != prefix {
+    if value.len() != 56 {
+        return Err(WebAuthError::MalformedArgument);
+    }
+    let mut text = [0_u8; 56];
+    value.to_bytes().copy_into_slice(&mut text);
+    if text[0] != prefix {
+        return Err(WebAuthError::MalformedArgument);
+    }
+
+    let mut decoded = [0_u8; 35];
+    let mut length = 0;
+    let mut buffer = 0_u32;
+    let mut bits = 0;
+    for character in text {
+        let digit = match character {
+            b'A'..=b'Z' => character - b'A',
+            b'2'..=b'7' => character - b'2' + 26,
+            _ => return Err(WebAuthError::MalformedArgument),
+        };
+        buffer = ((buffer << 5) | u32::from(digit)) & 0x0fff;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            decoded[length] = (buffer >> bits).to_be_bytes()[3];
+            length += 1;
+        }
+    }
+
+    // Version bytes: `G` is an ed25519 account, `C` is a contract.
+    let version = if prefix == b'G' { 6 << 3 } else { 2 << 3 };
+    if decoded[0] != version || crc16(&decoded[..33]).to_le_bytes() != decoded[33..] {
         return Err(WebAuthError::MalformedArgument);
     }
     Ok(())
@@ -258,8 +251,8 @@ fn parse_args(env: &Env, args: &Map<Symbol, String>) -> Result<ParsedArgs, WebAu
     let web_auth_domain = required(args, env, "web_auth_domain")?;
     let server = required(args, env, "web_auth_domain_account")?;
     let nonce = required(args, env, "nonce")?;
-    let client_domain = args.get(Symbol::new(env, "client_domain"));
-    let client_domain_account = args.get(Symbol::new(env, "client_domain_account"));
+    let client_domain = optional(args, env, "client_domain")?;
+    let client_domain_account = optional(args, env, "client_domain_account")?;
 
     validate_address(&account, b'C')?;
     validate_address(&server, b'G')?;
@@ -788,29 +781,30 @@ mod tests {
         let client = WebAuthFixtureClient::new(&env, &contract_id);
         assert_eq!(client.config_generation(), 1);
 
-        let before = env.events().all().events().len();
+        // `events().all()` reports the most recent invocation, so each check
+        // runs immediately after the call it describes.
         client.configure(
             &FixtureMode::Accept,
             &(CURRENT_LEDGER - 1),
             &(CURRENT_LEDGER + 1),
         );
+        assert_eq!(env.events().all().events().len(), 0);
         assert_eq!(client.config_generation(), 1);
-        assert_eq!(env.events().all().events().len(), before);
 
         assert_eq!(
             client.try_configure(&FixtureMode::Accept, &5, &1),
             Err(Ok(WebAuthError::InvalidTimeWindow))
         );
+        assert_eq!(env.events().all().events().len(), 0);
         assert_eq!(client.config_generation(), 1);
-        assert_eq!(env.events().all().events().len(), before);
 
         client.configure(
             &FixtureMode::Reject,
             &(CURRENT_LEDGER - 1),
             &(CURRENT_LEDGER + 1),
         );
+        assert_eq!(env.events().all().events().len(), 1);
         assert_eq!(client.config_generation(), 2);
-        assert_eq!(env.events().all().events().len(), before + 1);
     }
 
     #[test]
@@ -818,13 +812,12 @@ mod tests {
         let (env, contract_id, account, server) = setup(FixtureMode::Accept);
         let client = WebAuthFixtureClient::new(&env, &contract_id);
         let nonce = String::from_str(&env, "missing-nonce");
-        let before = env.events().all().events().len();
         assert_eq!(
             client.try_reset_nonce(&nonce),
             Err(Ok(WebAuthError::UnknownNonce))
         );
+        assert_eq!(env.events().all().events().len(), 0);
         assert!(!client.is_nonce_consumed(&nonce));
-        assert_eq!(env.events().all().events().len(), before);
         assert_eq!(client.config_generation(), 1);
 
         client.web_auth_verify(&args(&env, &account, &server, None, "once"));
@@ -1088,8 +1081,8 @@ pub fn evaluate_fixture_auth(
     Ok(())
 }
 
-
 /// Exact SEP-45 allowlisted keys.
+#[allow(dead_code)] // Not yet wired into `web_auth_verify`.
 fn is_allowed_web_auth_key(env: &Env, key: &Symbol) -> bool {
     *key == Symbol::new(env, "account")
         || *key == Symbol::new(env, "home_domain")
@@ -1100,6 +1093,7 @@ fn is_allowed_web_auth_key(env: &Env, key: &Symbol) -> bool {
         || *key == Symbol::new(env, "client_domain_account")
 }
 
+#[allow(dead_code)] // Not yet wired into `web_auth_verify`.
 fn validate_arg_keys_strict(env: &Env, args: &Map<Symbol, String>) -> Result<(), WebAuthError> {
     // 1. Reject any unknown/misspelled key deterministically before auth or nonce mutation
     for (key, _) in args.iter() {

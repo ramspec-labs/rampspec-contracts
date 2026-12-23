@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "contracts": {
+    "evidence-registry": [
+      {
+        "abiSha256": "016ef19bf7b77786a846247a4ec688b23d9db8d082fe3296b3dfc790de5e5957",
+        "entries": {
+          "event_v0:AdminChanged": "24fbe42c46899dc6fb1f02408be0c03d1bcedb0feb7360919fc0ea42b48b1754",
+          "event_v0:AdminProposalCancelled": "b40ab5feabc14b6c26bf55573ed3e7c835a2f31258a5430835cf852d1b409526",
+          "event_v0:AdminProposed": "b993e648e3434fe4c84f31de0142089a8b5a7819b7b895ac8f2f5579c84e3e46",
+          "event_v0:AttestorSet": "f0cc674983987d36cfdd63cd5552efb1a7cdcc3a4e45f6031676310f46cf1c60",
+          "event_v0:EvidencePublished": "cebf0db27c6933dd9de965fb44065a4ec274950a6d57c635c690e182aa8fda1d",
+          "event_v0:EvidenceRevoked": "cc8a55419b623e712f0392dcd7e6510dbe884daa5259833334ff0ca2a8ec4505",
+          "event_v0:EvidenceSuperseded": "0606058d11308ae54f11caa32d3b9016934f27c27aaa68f24172844b31a4eb8c",
+          "event_v0:Initialized": "8e17cdebefc318747c3f31dc4f9e29624ddb5c362bbd4444e191cdb98d394696",
+          "event_v0:PauseChanged": "dfb8f18eb193649875e2e8b84612e3740c690e23d4e7f505d66154ccec209dff",
+          "event_v0:Upgraded": "3f03921b7e50dba27a7e100c0b7e409d413dbdeacd59721d9b5575ccbb65063e",
+          "function_v0:accept_admin": "bc51488326f3fb55a7dc818a5a0b7843724d779e65cbca2f67191e698c1de379",
+          "function_v0:cancel_admin_transfer": "ffbf161e4adfa5695979f1e06ae6dcc070e3b1dae3ea955a8974362aa72580f7",
+          "function_v0:get_attestor": "258dd8fcc9b082a268e147629d71fe93f59b55dd7820f5764371b6ff6fba73de",
+          "function_v0:get_evidence": "e5db09740bf7c037116ce9045aa2084ec73fc698d69e1cb168a235c5d194e309",
+          "function_v0:initialize": "934aa963daf5bc69631469c7923c76685cfb17665eb282617b6571785a54b07b",
+          "function_v0:is_active": "9ae112bbe631a47882cedd2a77d473bfc8c60d987bbd88ef35294947f0c74ac2",
+          "function_v0:maintain_attestor": "867f4e1db536cb68f42decef7bdce46a1519ba2552aa36f4ba255475feda6021",
+          "function_v0:maintain_evidence": "9dea2dd27c36d225c294de79d4c043fef7c8f28dc4507d0b89b7e1a912350d9c",
+          "function_v0:maintain_supersession_chain": "00b3fed9f3eef74b2b3c9a18f25f6d5d48a399c1d41c64b762b462ac9edb150c",
+          "function_v0:propose_admin": "35df8a1d609ff2554c7f1a9f1794199a09fec0ab507a319bd90871912856d513",
+          "function_v0:publish_evidence": "88fd43971d8601a05434dbfcb64db849cce00851022261e3d40bb243ad125425",
+          "function_v0:register_attestor": "8f6f2bad2e8e60392b187bcab2686796f0ce6cccfe4efad338c78e0779f15916",
+          "function_v0:revoke_evidence": "97fd86551e1f1b5a61a1de3160f3f372fc33bd9c604ef881f186410d91d84298",
+          "function_v0:schema_version": "cb1341dde92967ce87caa5410ccc85bf002063226191f83c6ffff7dd7dfa2e7a",
+          "function_v0:set_attestor_enabled": "bae9e6b040f99e3737223bc83d347800bd220a2f7220c05e3585461ce594326d",
+          "function_v0:set_paused": "48666ef564385f295818bc1b2e65a70965536db20e43ba359ea23006f8e812d6",
+          "function_v0:supersede_evidence": "f293735286a635efc239582e355c5af2abe72ee824c015c6b760148c10c02fb4",
+          "function_v0:upgrade": "2f8709f184c536ccd0de260861dbcc132c67bb15ab452347bd772bd9dfeb098c",
+          "udt_error_enum_v0:ContractError": "506fcfd80477c9b5dc1c858ccb4e68941b7b5971db86c541f1ce2bea7619b1de",
+          "udt_struct_v0:AttestorRecord": "271a84cc6e611788ec7f9d769d5349710c9212a1d9d51c3fe9934ab7db1e639c",
+          "udt_struct_v0:EvidenceInput": "718512d762d0a3e218fdb8f9fcd283d7063ab7a7e47e0e346de5b895892ccd9d",
+          "udt_struct_v0:EvidenceRecord": "c8c000c6588497847fd31ea4c26e0ea7eb46b89ef14e1e17c317626b34093090",
+          "udt_union_v0:EvidenceStatus": "5f45cdc7356a8a7d074debd4d3a230a5c985575532c8c722efe5ee4b817c07bd",
+          "udt_union_v0:InstanceKeyV1": "333c001bc4a5fbce02e3bd0186b58987c86ca3d9056a6b07e1d98152b6e58e79",
+          "udt_union_v0:NetworkKind": "676c79d747bc045e9d04365628b5ec7680183fa04c7c4ba7e497636d762ae055",
+          "udt_union_v0:PersistentKeyV1": "6f01633099d7d3107b31c0fc7e7c1b6077964ac646538fbc3c153671ff8e03c3"
+        }
+      }
+    ],
+    "policy-account-fixture": [
+      {
+        "abiSha256": "4f0cba5c0079cb9a1cf1d63bad0af6370418646feeecf4f0dfd263d5114da61f",
+        "entries": {
+          "event_v0:PolicyConfigurationChanged": "01e1affbeffc47ef92e319abb237932b94992dfaef17fbd152078ded4723e718",
+          "function_v0:__check_auth": "542a8f9c83005e9057d1f788e3e2ce715da4456e2b2ff97fbd66b4a2fa9aefe5",
+          "function_v0:config": "e9311a13d35373c2c211f2b44118187d2bca66a5ff098055a7f03a932e00d2c5",
+          "function_v0:config_version": "45601f1965e27d50cac770b20c953076ed3c30d592425d89c69298d800959a58",
+          "function_v0:policy_commitment": "add40a6b452a741b3faf003ae92b0850058e720df16e753148972734c8ab5b72",
+          "function_v0:initialize": "8633d0fb728b4d991aefdcba06631f82cee09dbe5e03df6598f935048ac36f53",
+          "function_v0:is_test_only": "cc50485328d578fcf075cb9073794432cf38cb8366e8940c99a2d8c79193839d",
+          "function_v0:passkey_supported": "5e1b03dc7f65af1d17f3491765a061edfd41fad1bcd78c1bddc033b835eaa065",
+          "function_v0:schema_version": "70fe6e3694390f0eb9a43eb60b45cc2d544379eddb94c1efbafa1e9363802b4b",
+          "function_v0:set_controls": "7e2c5be6eb376bf9af32a50d6c7d27a3b04cf4eaf4346bc676b8395410970d72",
+          "function_v0:set_passkeys": "0a3d8408d3e90cff69c17ce0dce79b7985550501cc2990588fd488c4e0dafbb5",
+          "function_v0:set_signers": "d2e8a03f0f60a0a5ce5202f2e6e30a42b2c35002c7880d4ee931fa66ff7b02b9",
+          "udt_error_enum_v0:ContractError": "506fcfd80477c9b5dc1c858ccb4e68941b7b5971db86c541f1ce2bea7619b1de",
+          "udt_error_enum_v0:PolicyError": "8e7c9dcd59f566d3b0ead280003753f8caca08b23e92a73ee4ff5e86633e63c8",
+          "udt_struct_v0:AttestorRecord": "271a84cc6e611788ec7f9d769d5349710c9212a1d9d51c3fe9934ab7db1e639c",
+          "udt_struct_v0:Ed25519Signature": "a67a5495592372d486c52ae28b6353fa7744664a7a5a56934572393944a49336",
+          "udt_struct_v0:Ed25519Signer": "da72387e463b5e0f3351ac222e2f786c0f34f061f3da9299cf06ce4970bae5a5",
+          "udt_struct_v0:EvidenceInput": "718512d762d0a3e218fdb8f9fcd283d7063ab7a7e47e0e346de5b895892ccd9d",
+          "udt_struct_v0:EvidenceRecord": "c8c000c6588497847fd31ea4c26e0ea7eb46b89ef14e1e17c317626b34093090",
+          "udt_struct_v0:PasskeySignature": "00dc1c7fa402f14cb700447d75eab251bc57fee2be9a949098f800de1cae0bc9",
+          "udt_struct_v0:PasskeySigner": "0dae2b77a25849f1561363af461ca1ddac2e974f097865e258ee9b0c1d6db993",
+          "udt_struct_v0:PolicyConfig": "eda4b1d7e9ef7f11ac636211114aaf830cbd0de24b6eea24cac1b77043a44f98",
+          "udt_struct_v0:PolicyControls": "68411ad5f4681f375e0fb3e40e23eb22372caf5ad3ae8de0a1646e0e5e8e0b06",
+          "udt_union_v0:AccountSignature": "b7b08518310a551562c902951366974ce9ff1912a51750795e538b0f268fc89d",
+          "udt_union_v0:EvidenceStatus": "5f45cdc7356a8a7d074debd4d3a230a5c985575532c8c722efe5ee4b817c07bd",
+          "udt_union_v0:InstanceKeyV1": "333c001bc4a5fbce02e3bd0186b58987c86ca3d9056a6b07e1d98152b6e58e79",
+          "udt_union_v0:NetworkKind": "676c79d747bc045e9d04365628b5ec7680183fa04c7c4ba7e497636d762ae055",
+          "udt_union_v0:PersistentKeyV1": "6f01633099d7d3107b31c0fc7e7c1b6077964ac646538fbc3c153671ff8e03c3",
+          "udt_union_v0:SignatureMode": "810322d52d67cc63007d533caf770bd219c9cddb81acd878624296d74768a700"
+        }
+      }
+    ],
+    "web-auth-fixture": [
+      {
+        "abiSha256": "1eb8ee9bb3fe4bc4e16fba468afc4cf25dd5d05f999a2c88fa51b42cd6e0c0cd",
+        "entries": {
+          "event_v0:AuthenticationVerified": "193bd0ee3e38d4b4e4b8bd8c005b417ff9ede9ce3bf6232da2810926c6de9f79",
+          "event_v0:FixtureConfigured": "6ec23565dbb6d08691c8b2f6608446b0ff0e3ec81a859b9c805d6217878a91f0",
+          "event_v0:FixtureNonceReset": "7a50b5b28e8b702942ae0620de330184b940991d6247829c723f43e1e1bbaff8",
+          "function_v0:config": "788d7f271930a97b00c0ca456a3145cb0c001b01c63cf46ed3a9293894297d64",
+          "function_v0:config_generation": "b964960d23f71ab12f3c7cf4ba77d85455339ad16819a00b83fde9c5e116470d",
+          "function_v0:configure": "8cc3d0249e95f5aa4b4b936a17fb3e9c49f815236990998f6f7bce1c7296acd2",
+          "function_v0:initialize": "7af55373c2026b6af12f78cb5fac213acd2678aa4ebe736c5cded4f2969353d3",
+          "function_v0:is_nonce_consumed": "c5e54660cf9c1fe6b2788c8edfee2f04973ce7f75b226e0e5c8ca20541898350",
+          "function_v0:is_test_only": "cc50485328d578fcf075cb9073794432cf38cb8366e8940c99a2d8c79193839d",
+          "function_v0:reset_nonce": "11bce888d8aa8099b0f9ee01fc510f34ef9e0a925f402dfea496399ea995c519",
+          "function_v0:schema_version": "70fe6e3694390f0eb9a43eb60b45cc2d544379eddb94c1efbafa1e9363802b4b",
+          "function_v0:sep_version": "66bb91c234dc0d99e9ccdf9085c10debe2dea3d568065eb203d15494d8022c7d",
+          "function_v0:web_auth_verify": "a7068d660c2072e9e422f30612851306e66e1ea3d506ceff7088024e6dff0948",
+          "udt_error_enum_v0:ContractError": "506fcfd80477c9b5dc1c858ccb4e68941b7b5971db86c541f1ce2bea7619b1de",
+          "udt_error_enum_v0:WebAuthError": "d8727d1531f7510cf1d949a00d9a99ca741ff27ecb9b8329e6dddbbadf3aa539",
+          "udt_struct_v0:AttestorRecord": "271a84cc6e611788ec7f9d769d5349710c9212a1d9d51c3fe9934ab7db1e639c",
+          "udt_struct_v0:EvidenceInput": "718512d762d0a3e218fdb8f9fcd283d7063ab7a7e47e0e346de5b895892ccd9d",
+          "udt_struct_v0:EvidenceRecord": "c8c000c6588497847fd31ea4c26e0ea7eb46b89ef14e1e17c317626b34093090",
+          "udt_struct_v0:FixtureConfig": "e1ed5b8b9bd1142cb35d877bb5807b8986984e7f8996647620433d9da5f57d20",
+          "udt_union_v0:EvidenceStatus": "5f45cdc7356a8a7d074debd4d3a230a5c985575532c8c722efe5ee4b817c07bd",
+          "udt_union_v0:FixtureMode": "81ca21a7ad3cba7dc60eb7c15ef9841c92fd58f15e642958a769ce22805beec6",
+          "udt_union_v0:InstanceKeyV1": "333c001bc4a5fbce02e3bd0186b58987c86ca3d9056a6b07e1d98152b6e58e79",
+          "udt_union_v0:NetworkKind": "676c79d747bc045e9d04365628b5ec7680183fa04c7c4ba7e497636d762ae055",
+          "udt_union_v0:PersistentKeyV1": "6f01633099d7d3107b31c0fc7e7c1b6077964ac646538fbc3c153671ff8e03c3"
+        }
+      }
+    ]
+  }
+}

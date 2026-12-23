@@ -50,13 +50,17 @@ jobs:
       - run: cargo metadata --locked --format-version 1 --no-deps
       - run: node --test scripts/fixture-manifest-core.test.mjs
       - run: node --test scripts/passkey-vectors.test.mjs
+      - run: node --test scripts/web-auth-error-discriminants.test.mjs
       - run: node --test scripts/deployment-manifest-core.test.mjs scripts/upgrade-rehearsal-core.test.mjs scripts/security-review-core.test.mjs
       - run: node scripts/validate-fixture-manifest.mjs
       - run: node scripts/prepare-security-review.mjs
       - run: node --test scripts/security-readiness-core.test.mjs
       - run: node --test scripts/release-core.test.mjs
+      - run: node --test scripts/wasm-size-core.test.mjs scripts/xdr-roundtrip-core.test.mjs scripts/abi-migration-core.test.mjs
+      - run: node scripts/verify-abi-migrations.mjs
       - run: node --test scripts/pubnet-decision-core.test.mjs
       - run: node --test scripts/operations-core.test.mjs
+      - run: node --test scripts/wasm-surface-core.test.mjs
       - run: node scripts/verify-security-readiness.mjs --allow-pending
       - run: node scripts/verify-pubnet-decision.mjs
       - run: node scripts/verify-operations.mjs
@@ -84,10 +88,13 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           install -m 0755 "$RUNNER_TEMP/stellar" "$HOME/.cargo/bin/stellar"
           stellar --version
+      - run: node scripts/verify-xdr-roundtrip.mjs
+      - run: node scripts/verify-abi-migrations.mjs
       - run: bash scripts/build-reproducible.sh
       - run: bash scripts/build-reproducible.sh artifacts/repeat-wasm
       - run: diff -u artifacts/wasm/checksums.sha256 artifacts/repeat-wasm/checksums.sha256
       - run: node scripts/verify-fixture-isolation.mjs artifacts/wasm
+      - run: node scripts/verify-wasm-surface.mjs artifacts/wasm
       - run: node scripts/verify-resource-budgets.mjs artifacts/wasm
       - run: |
           if [ -f scripts/verify-generated.sh ]; then bash scripts/verify-generated.sh; fi

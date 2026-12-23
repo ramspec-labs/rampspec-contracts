@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { evaluateSizes, measureWasm, validateSizeBaseline } from "./wasm-size-core.mjs";
 
 const artifactDirectory = resolve(process.argv[2] ?? "artifacts/wasm");
 const baseline = JSON.parse(
@@ -8,6 +9,13 @@ const baseline = JSON.parse(
 );
 if (baseline.schemaVersion !== 1 || baseline.sdk !== "27.0.0") {
   throw new Error("resource budget schema or SDK pin is invalid");
+}
+
+const size = validateSizeBaseline(baseline);
+const results = evaluateSizes(size, await measureWasm(artifactDirectory));
+for (const result of results) process.stdout.write(`${result.message}\n`);
+if (results.some((result) => !result.passed)) {
+  throw new Error("contract wasm size gate failed; see docs/resource-budgets.md");
 }
 
 const ttlClasses = new Set(["instance", "none", "persistent", "temporary"]);

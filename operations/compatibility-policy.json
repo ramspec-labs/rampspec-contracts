@@ -13,5 +13,6 @@
     "consumer-notice"
   ],
   "fixturePolicy": "test-only-no-pubnet",
-  "reviewEvidence": "release/migration-notes.md"
+  "reviewEvidence": "release/migration-notes.md",
+  "abiChangeRecords": "release/abi-ledger.json"
 }
