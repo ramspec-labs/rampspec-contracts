@@ -48,6 +48,7 @@ for (const [name, entry] of Object.entries(specManifest.contracts)) {
     throw new Error(`${name} build does not match the canonical release WASM hash; use the pinned Linux container`);
   }
 }
+execFileSync("node", ["scripts/verify-wasm-surface.mjs", wasmDirectory], { stdio: "inherit" });
 async function copyTracked(prefix, destination) {
   const files = execFileSync("git", ["ls-files", prefix], { encoding: "utf8" }).trim().split(/\r?\n/).filter(Boolean);
   if (files.length === 0) throw new Error(`no tracked release files found under ${prefix}`);

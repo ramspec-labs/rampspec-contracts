@@ -1,7 +1,7 @@
 use soroban_sdk::{
-    address_payload::AddressPayload,
-    testutils::{Address as _, Ledger as _},
     Address, BytesN, Env, String, Symbol,
+    address_payload::AddressPayload,
+    testutils::{Address as _, Events as _, Ledger as _},
 };
 use web_auth_fixture::{FixtureMode, WebAuthFixture, WebAuthFixtureClient};
 
@@ -70,10 +70,9 @@ fn nonce_reset_stays_within_reviewed_budget() {
 fn rejected_nonce_reset_stays_within_budget_without_writes() {
     let (env, contract_id) = setup();
     let client = WebAuthFixtureClient::new(&env, &contract_id);
-    let before = env.events().all().events().len();
     env.cost_estimate().budget().reset_tracker();
     let _ = client.try_reset_nonce(&String::from_str(&env, "absent"));
     assert_budget(&env, 15_000_000, 12_000_000);
-    assert_eq!(env.events().all().events().len(), before);
+    assert_eq!(env.events().all().events().len(), 0);
     assert!(!client.is_nonce_consumed(&String::from_str(&env, "absent")));
 }
