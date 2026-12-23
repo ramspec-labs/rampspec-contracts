@@ -41,62 +41,6 @@ pub enum AdminOp {
     },
 }
 
-/// Who attempts a nonce reset without the administrator's approval of it.
-#[derive(Clone, Copy, Debug)]
-pub enum ResetIntruder {
-    NoSignature,
-    Stranger,
-    AdminApprovedAnotherNonce,
-}
-
-/// One step of a web auth nonce consume and reset sequence.
-#[derive(Clone, Debug)]
-pub enum NonceOp {
-    Verify {
-        nonce_idx: usize,
-    },
-    UnsignedVerify {
-        nonce_idx: usize,
-    },
-    RejectedVerify {
-        nonce_idx: usize,
-    },
-    MalformedVerify {
-        nonce_idx: usize,
-    },
-    Reset {
-        nonce_idx: usize,
-    },
-    UnauthorizedReset {
-        nonce_idx: usize,
-        intruder: ResetIntruder,
-    },
-    Advance {
-        ledgers: u32,
-    },
-}
-
-pub fn nonce_op_strategy(pool_size: usize, marker_ttl: u32) -> impl Strategy<Value = NonceOp> {
-    let intruder = prop_oneof![
-        Just(ResetIntruder::NoSignature),
-        Just(ResetIntruder::Stranger),
-        Just(ResetIntruder::AdminApprovedAnotherNonce),
-    ];
-    prop_oneof![
-        4 => (0..pool_size).prop_map(|nonce_idx| NonceOp::Verify { nonce_idx }),
-        1 => (0..pool_size).prop_map(|nonce_idx| NonceOp::UnsignedVerify { nonce_idx }),
-        1 => (0..pool_size).prop_map(|nonce_idx| NonceOp::RejectedVerify { nonce_idx }),
-        1 => (0..pool_size).prop_map(|nonce_idx| NonceOp::MalformedVerify { nonce_idx }),
-        3 => (0..pool_size).prop_map(|nonce_idx| NonceOp::Reset { nonce_idx }),
-        2 => (0..pool_size, intruder).prop_map(|(nonce_idx, intruder)| {
-            NonceOp::UnauthorizedReset { nonce_idx, intruder }
-        }),
-        // Short steps, and steps that land on either side of marker expiry.
-        1 => prop_oneof![1u32..=10, marker_ttl - 1..=marker_ttl + 1]
-            .prop_map(|ledgers| NonceOp::Advance { ledgers }),
-    ]
-}
-
 pub fn attestor_op_strategy(pool_size: usize) -> impl Strategy<Value = AttestorOp> {
     prop_oneof![
         (0..pool_size, 1u8..=250u8).prop_map(|(actor_idx, meta_marker)| {
@@ -149,4 +93,64 @@ pub fn admin_op_strategy(pool_size: usize) -> impl Strategy<Value = AdminOp> {
         any::<bool>().prop_map(|by_admin| AdminOp::Cancel { by_admin }),
         (0..pool_size).prop_map(|caller_idx| AdminOp::Accept { caller_idx }),
     ]
+}
+
+/// What one attestor, or the administrator, tries to do in the isolation property.
+#[derive(Clone, Copy, Debug)]
+pub enum IsolationKind {
+    Publish,
+    Revoke,
+    Supersede,
+    Register,
+    SetEnabled,
+    CommitMetadata,
+    MaintainAttestor,
+    MaintainEvidence,
+}
+
+/// `target` is the attestor named in the call, `signer` the attestor who signs it.
+#[derive(Clone, Copy, Debug)]
+pub struct IsolationOp {
+    pub kind: IsolationKind,
+    pub target: usize,
+    pub signer: usize,
+    /// Lifecycle calls name the record owner instead of the signer.
+    pub claim_owner: bool,
+    /// Administrator calls are signed by the administrator instead of `signer`.
+    pub by_admin: bool,
+    pub marker: u8,
+    pub record_idx: usize,
+}
+
+pub fn isolation_op_strategy(pool_size: usize) -> impl Strategy<Value = IsolationOp> {
+    let kind = prop_oneof![
+        3 => Just(IsolationKind::Publish),
+        2 => Just(IsolationKind::Revoke),
+        2 => Just(IsolationKind::Supersede),
+        1 => Just(IsolationKind::Register),
+        1 => Just(IsolationKind::SetEnabled),
+        1 => Just(IsolationKind::CommitMetadata),
+        1 => Just(IsolationKind::MaintainAttestor),
+        1 => Just(IsolationKind::MaintainEvidence),
+    ];
+    (
+        kind,
+        0..pool_size,
+        0..pool_size,
+        any::<bool>(),
+        any::<bool>(),
+        1u8..=6u8,
+        0usize..32,
+    )
+        .prop_map(
+            |(kind, target, signer, claim_owner, by_admin, marker, record_idx)| IsolationOp {
+                kind,
+                target,
+                signer,
+                claim_owner,
+                by_admin,
+                marker,
+                record_idx,
+            },
+        )
 }

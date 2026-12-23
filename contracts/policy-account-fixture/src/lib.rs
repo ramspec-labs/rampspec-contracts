@@ -593,7 +593,6 @@ impl CustomAccountInterface for PolicyAccountFixture {
                 }
             }
         }
-        let current_ledger = env.ledger().sequence();
         let min_ledger_lifetime = 17_280_u32;
         let target_ledger_lifetime = 103_680_u32;
         env.storage().temporary().set(&used_key, &true);

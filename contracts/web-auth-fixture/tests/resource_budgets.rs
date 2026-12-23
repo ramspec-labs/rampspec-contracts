@@ -2,10 +2,7 @@ use serde_json::Value;
 use soroban_sdk::{
     Address, BytesN, Env, String, Symbol,
     address_payload::AddressPayload,
-    testutils::{Address as _, Events as _, Ledger as _, storage::Instance as _},
-};
-use web_auth_fixture::{
-    FixtureConfig, FixtureMode, WebAuthError, WebAuthFixture, WebAuthFixtureClient,
+    testutils::{Address as _, Ledger as _},
 };
 
 const CURRENT_LEDGER: u32 = 100;

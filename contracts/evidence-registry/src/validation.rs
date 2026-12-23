@@ -1,7 +1,23 @@
 use rampspec_shared_types::{
-    ContractError, EvidenceInput, MAX_SCORE_BPS, SCHEMA_VERSION, SUPPORTED_PROTOCOL_BITMAP,
+    ContractError, EvidenceInput, MAX_ATTESTOR_METADATA_VERSION, MAX_SCORE_BPS, SCHEMA_VERSION,
+    SUPPORTED_PROTOCOL_BITMAP,
 };
 use soroban_sdk::BytesN;
+
+/// A commitment is exactly 32 bytes by type; the all-zero placeholder is rejected.
+pub(crate) fn validate_commitment(commitment: &BytesN<32>) -> Result<(), ContractError> {
+    if commitment.to_array() == [0; 32] {
+        return Err(ContractError::InvalidHash);
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_metadata_version(version: u32) -> Result<(), ContractError> {
+    if version == 0 || version > MAX_ATTESTOR_METADATA_VERSION {
+        return Err(ContractError::InvalidMetadataVersion);
+    }
+    Ok(())
+}
 
 pub(crate) fn validate_input(
     input: &EvidenceInput,
@@ -65,6 +81,30 @@ mod tests {
             warnings: 0,
             skipped: 0,
         }
+    }
+
+    #[test]
+    fn bounds_metadata_versions_and_commitments() {
+        let env = Env::default();
+        for version in [1, MAX_ATTESTOR_METADATA_VERSION] {
+            assert_eq!(validate_metadata_version(version), Ok(()));
+        }
+        for version in [0, MAX_ATTESTOR_METADATA_VERSION + 1, u32::MAX] {
+            assert_eq!(
+                validate_metadata_version(version),
+                Err(ContractError::InvalidMetadataVersion)
+            );
+        }
+        assert_eq!(
+            validate_commitment(&BytesN::from_array(&env, &[0; 32])),
+            Err(ContractError::InvalidHash)
+        );
+        let mut last_bit = [0; 32];
+        last_bit[31] = 1;
+        assert_eq!(
+            validate_commitment(&BytesN::from_array(&env, &last_bit)),
+            Ok(())
+        );
     }
 
     #[test]

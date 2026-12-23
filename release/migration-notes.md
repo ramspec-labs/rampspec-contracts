@@ -6,24 +6,10 @@ Future releases must describe storage reads/writes, event and error compatibilit
 
 The web-auth and policy-account packages are test fixtures. Their bindings may be used only in deterministic test environments and must not be migrated into pubnet authentication or custody logic.
 
-## ABI change records
+## Unreleased: attestor metadata commitments
 
-One section per released ABI, matching `release/abi-ledger.json`. The first records are the baseline taken from the committed specifications.
-
-### ABI evidence-registry 016ef19bf7b77786a846247a4ec688b23d9db8d082fe3296b3dfc790de5e5957
-
-- Previous: none
-- Compatibility: initial
-- Consumer guidance: First recorded registry ABI. Pin the released WASM and client hashes and treat unknown errors or event shapes as incompatible.
-
-### ABI policy-account-fixture 4f0cba5c0079cb9a1cf1d63bad0af6370418646feeecf4f0dfd263d5114da61f
-
-- Previous: none
-- Compatibility: initial
-- Consumer guidance: First recorded fixture ABI. Use these bindings only in deterministic test environments, never for pubnet custody.
-
-### ABI web-auth-fixture 1eb8ee9bb3fe4bc4e16fba468afc4cf25dd5d05f999a2c88fa51b42cd6e0c0cd
-
-- Previous: none
-- Compatibility: initial
-- Consumer guidance: First recorded fixture ABI. Use these bindings only in deterministic test environments, never for pubnet authentication.
+- Storage: adds the `AttestorMetadata` persistent key. Existing keys and value shapes are unchanged; no migration is needed.
+- Interface: adds `commit_attestor_metadata`, `get_attestor_metadata`, the `attestor_metadata_committed` event, the `AttestorMetadataRecord` type and errors `InvalidMetadataVersion` (17) and `StaleMetadataVersion` (18).
+- Indexers: a commit that changes `metadata_hash` also emits the existing `attestor_set` event, so current indexers stay accurate.
+- TTL: `maintain_attestor` also extends the metadata entry when one exists.
+- Rollback: an older WASM ignores the new entries.

@@ -6,6 +6,8 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub const STORAGE_LAYOUT_VERSION: u32 = 1;
 pub const MAX_SCORE_BPS: u32 = 10_000;
 pub const SUPPORTED_PROTOCOL_BITMAP: u64 = 0x00ff;
+/// Highest accepted attestor metadata commitment version.
+pub const MAX_ATTESTOR_METADATA_VERSION: u32 = 65_535;
 pub const EVIDENCE_ID_DOMAIN: &[u8; 20] = b"rampspec-evidence-v1";
 
 pub type Hash32 = BytesN<32>;
@@ -31,6 +33,35 @@ pub enum ContractError {
     AdminProposalMissing = 14,
     UpgradeNotAllowed = 15,
     AdminProposalExpired = 16,
+    InvalidMetadataVersion = 17,
+    StaleMetadataVersion = 18,
+}
+
+impl ContractError {
+    /// Reviewed name and numeric code of every variant, compared with the committed spec.
+    pub const SNAPSHOT_DISCRIMINANTS: &'static [(&'static str, u32)] = &[
+        ("AlreadyInitialized", Self::AlreadyInitialized as u32),
+        ("NotInitialized", Self::NotInitialized as u32),
+        ("Unauthorized", Self::Unauthorized as u32),
+        ("Paused", Self::Paused as u32),
+        ("InvalidHash", Self::InvalidHash as u32),
+        ("InvalidCounts", Self::InvalidCounts as u32),
+        ("InvalidScore", Self::InvalidScore as u32),
+        ("AttestorNotRegistered", Self::AttestorNotRegistered as u32),
+        ("AttestorDisabled", Self::AttestorDisabled as u32),
+        ("EvidenceAlreadyExists", Self::EvidenceAlreadyExists as u32),
+        ("EvidenceNotFound", Self::EvidenceNotFound as u32),
+        ("EvidenceNotActive", Self::EvidenceNotActive as u32),
+        ("InvalidSupersession", Self::InvalidSupersession as u32),
+        ("AdminProposalMissing", Self::AdminProposalMissing as u32),
+        ("UpgradeNotAllowed", Self::UpgradeNotAllowed as u32),
+        ("AdminProposalExpired", Self::AdminProposalExpired as u32),
+        (
+            "InvalidMetadataVersion",
+            Self::InvalidMetadataVersion as u32,
+        ),
+        ("StaleMetadataVersion", Self::StaleMetadataVersion as u32),
+    ];
 }
 
 #[contracttype]
@@ -123,6 +154,15 @@ pub struct AttestorRecord {
     pub updated_ledger: u32,
 }
 
+/// Versioned commitment to an attestor's reviewed off-chain metadata.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AttestorMetadataRecord {
+    pub version: u32,
+    pub commitment: BytesN<32>,
+    pub committed_ledger: u32,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InitializationManifest {
@@ -168,6 +208,7 @@ pub enum PersistentKeyV1 {
     Evidence(BytesN<32>),
     ActiveReport(Address, BytesN<32>, NetworkKind),
     SupersededBy(BytesN<32>),
+    AttestorMetadata(Address),
 }
 
 impl ContractError {
@@ -289,6 +330,8 @@ mod tests {
             (ContractError::AdminProposalMissing, 14),
             (ContractError::UpgradeNotAllowed, 15),
             (ContractError::AdminProposalExpired, 16),
+            (ContractError::InvalidMetadataVersion, 17),
+            (ContractError::StaleMetadataVersion, 18),
         ];
 
         for (error, expected) in cases {

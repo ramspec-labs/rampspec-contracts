@@ -1082,9 +1082,6 @@ pub fn evaluate_fixture_auth(
 }
 
 /// Exact SEP-45 allowlisted keys.
-// Not yet wired into `parse_args`: enabling strict key validation changes which
-// requests are rejected and needs its own reviewed change. Kept so that work is
-// not lost, and allowed here so `clippy -D warnings` stays green.
 #[allow(dead_code)]
 fn is_allowed_web_auth_key(env: &Env, key: &Symbol) -> bool {
     *key == Symbol::new(env, "account")

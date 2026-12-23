@@ -1,6 +1,6 @@
 use rampspec_shared_types::{
-    AttestorRecord, ContractError, EvidenceRecord, EvidenceStatus, InstanceKeyV1, NetworkKind,
-    PersistentKeyV1,
+    AttestorMetadataRecord, AttestorRecord, ContractError, EvidenceRecord, EvidenceStatus,
+    InstanceKeyV1, NetworkKind, PersistentKeyV1,
 };
 use soroban_sdk::{Address, BytesN, Env};
 
@@ -132,6 +132,26 @@ pub(crate) fn set_attestor(env: &Env, record: &AttestorRecord) {
     extend_persistent_ttl(env, &key);
 }
 
+pub(crate) fn attestor_metadata(env: &Env, address: &Address) -> Option<AttestorMetadataRecord> {
+    env.storage()
+        .persistent()
+        .get(&PersistentKeyV1::AttestorMetadata(address.clone()))
+}
+
+pub(crate) fn set_attestor_metadata(
+    env: &Env,
+    address: &Address,
+    metadata: &AttestorMetadataRecord,
+) {
+    let key = PersistentKeyV1::AttestorMetadata(address.clone());
+    env.storage().persistent().set(&key, metadata);
+    extend_persistent_ttl(env, &key);
+}
+
+pub(crate) fn extend_attestor_ttl(env: &Env, address: &Address) {
+    extend_persistent_ttl(env, &PersistentKeyV1::Attestor(address.clone()));
+}
+
 pub(crate) fn evidence(env: &Env, id: &BytesN<32>) -> Option<EvidenceRecord> {
     env.storage()
         .persistent()
@@ -220,7 +240,11 @@ pub(crate) fn maintain_attestor(env: &Env, address: &Address) -> Result<(), Cont
     if attestor(env, address).is_none() {
         return Err(ContractError::AttestorNotRegistered);
     }
-    extend_persistent_ttl(env, &PersistentKeyV1::Attestor(address.clone()));
+    extend_attestor_ttl(env, address);
+    let metadata_key = PersistentKeyV1::AttestorMetadata(address.clone());
+    if env.storage().persistent().has(&metadata_key) {
+        extend_persistent_ttl(env, &metadata_key);
+    }
     extend_instance_ttl(env);
     Ok(())
 }

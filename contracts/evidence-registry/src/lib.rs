@@ -7,9 +7,8 @@ mod supersession;
 mod validation;
 
 use rampspec_shared_types::{
-    AttestorRecord, ContractError, EvidenceInput, EvidenceRecord, EvidenceStatus,
-    EvidenceBatchResult, InitializationManifest, StorageKeyCompatibility, SCHEMA_VERSION,
-    STORAGE_LAYOUT_VERSION,
+    AttestorMetadataRecord, AttestorRecord, ContractError, EvidenceInput, EvidenceRecord,
+    EvidenceStatus, SCHEMA_VERSION,
 };
 use soroban_sdk::{Address, BytesN, Env, Vec, Symbol, contract, contractevent, contractimpl, xdr::ToXdr};
 
@@ -38,6 +37,15 @@ pub struct AttestorSet {
     pub attestor: Address,
     pub enabled: bool,
     pub metadata_hash: BytesN<32>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AttestorMetadataCommitted {
+    #[topic]
+    pub attestor: Address,
+    pub version: u32,
+    pub commitment: BytesN<32>,
 }
 
 #[contractevent]
@@ -200,9 +208,7 @@ impl EvidenceRegistry {
         metadata_hash: BytesN<32>,
     ) -> Result<(), ContractError> {
         storage::admin(&env)?.require_auth();
-        if metadata_hash.to_array() == [0; 32] {
-            return Err(ContractError::InvalidHash);
-        }
+        validation::validate_commitment(&metadata_hash)?;
 
         let existing = storage::attestor(&env, &attestor);
         if existing
@@ -255,6 +261,80 @@ impl EvidenceRegistry {
         }
         .publish(&env);
         Ok(())
+    }
+
+    /// Commits the next version of an attestor's reviewed off-chain metadata.
+    ///
+    /// Versions start at 1 and advance by exactly one. Resubmitting the current
+    /// version and commitment is a no-op. The attestor record's `metadata_hash`
+    /// is kept equal to the commitment; its enabled flag is not changed.
+    pub fn commit_attestor_metadata(
+        env: Env,
+        attestor: Address,
+        version: u32,
+        commitment: BytesN<32>,
+    ) -> Result<(), ContractError> {
+        storage::admin(&env)?.require_auth();
+        validation::validate_metadata_version(version)?;
+        validation::validate_commitment(&commitment)?;
+        let mut record =
+            storage::attestor(&env, &attestor).ok_or(ContractError::AttestorNotRegistered)?;
+        let current = storage::attestor_metadata(&env, &attestor);
+        if current.as_ref().is_some_and(|metadata| {
+            metadata.version == version
+                && metadata.commitment == commitment
+                && record.metadata_hash == commitment
+        }) {
+            return Ok(());
+        }
+        if version != current.map_or(1, |metadata| metadata.version + 1) {
+            return Err(ContractError::StaleMetadataVersion);
+        }
+
+        let ledger = env.ledger().sequence();
+        let record_changed = record.metadata_hash != commitment;
+        if record_changed {
+            record.metadata_hash = commitment.clone();
+            record.updated_ledger = ledger;
+            storage::set_attestor(&env, &record);
+        } else {
+            storage::extend_attestor_ttl(&env, &attestor);
+        }
+        storage::set_attestor_metadata(
+            &env,
+            &attestor,
+            &AttestorMetadataRecord {
+                version,
+                commitment: commitment.clone(),
+                committed_ledger: ledger,
+            },
+        );
+        if record_changed {
+            AttestorSet {
+                attestor: attestor.clone(),
+                enabled: record.enabled,
+                metadata_hash: commitment.clone(),
+            }
+            .publish(&env);
+        }
+        AttestorMetadataCommitted {
+            attestor,
+            version,
+            commitment,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Returns the last versioned commitment. It is superseded if it differs from
+    /// the attestor record's `metadata_hash`, which `register_attestor` can change.
+    #[must_use]
+    pub fn get_attestor_metadata(env: Env, attestor: Address) -> Option<AttestorMetadataRecord> {
+        let metadata = storage::attestor_metadata(&env, &attestor);
+        if metadata.is_some() {
+            storage::extend_instance_ttl(&env);
+        }
+        metadata
     }
 
     pub fn publish_evidence(env: Env, input: EvidenceInput) -> Result<BytesN<32>, ContractError> {

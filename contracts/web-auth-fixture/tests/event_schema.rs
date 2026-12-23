@@ -1,7 +1,7 @@
 use soroban_sdk::{
     Address, BytesN, Env, String, Symbol,
     address_payload::AddressPayload,
-    testutils::{Address as _, Events as _, Ledger as _},
+    testutils::{Address as _, Ledger as _},
 };
 use web_auth_fixture::{FixtureMode, WebAuthError, WebAuthFixture, WebAuthFixtureClient};
 

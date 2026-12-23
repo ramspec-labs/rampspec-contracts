@@ -79,6 +79,41 @@
       "data_format": "map",
       "doc": "",
       "lib": "",
+      "name": "AttestorMetadataCommitted",
+      "params": [
+        {
+          "doc": "",
+          "location": "topic_list",
+          "name": "attestor",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "version",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "commitment",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ],
+      "prefix_topics": [
+        "attestor_metadata_committed"
+      ]
+    }
+  },
+  {
+    "event_v0": {
+      "data_format": "map",
+      "doc": "",
+      "lib": "",
       "name": "AttestorSet",
       "params": [
         {
@@ -369,6 +404,45 @@
   },
   {
     "function_v0": {
+      "doc": "Commits the next version of an attestor's reviewed off-chain metadata.\\n\\nVersions start at 1 and advance by exactly one. Resubmitting the current\\nversion and commitment is a no-op. The attestor record's `metadata_hash`\\nis kept equal to the commitment; its enabled flag is not changed.",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "attestor",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "version",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "commitment",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ],
+      "name": "commit_attestor_metadata",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": "void"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
       "doc": "",
       "inputs": [
         {
@@ -384,6 +458,30 @@
             "value_type": {
               "udt": {
                 "name": "AttestorRecord"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Returns the last versioned commitment. It is superseded if it differs from\\nthe attestor record's `metadata_hash`, which `register_attestor` can change.",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "attestor",
+          "type": "address"
+        }
+      ],
+      "name": "get_attestor_metadata",
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "udt": {
+                "name": "AttestorMetadataRecord"
               }
             }
           }
@@ -414,6 +512,20 @@
                 "name": "EvidenceRecord"
               }
             }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [],
+      "name": "get_pending_admin",
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
           }
         }
       ]
@@ -466,6 +578,25 @@
       "name": "is_active",
       "outputs": [
         "bool"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [],
+      "name": "is_paused",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": "bool"
+          }
+        }
       ]
     }
   },
@@ -919,11 +1050,49 @@
           "doc": "",
           "name": "AdminProposalExpired",
           "value": 16
+        },
+        {
+          "doc": "",
+          "name": "InvalidMetadataVersion",
+          "value": 17
+        },
+        {
+          "doc": "",
+          "name": "StaleMetadataVersion",
+          "value": 18
         }
       ],
       "doc": "",
       "lib": "",
       "name": "ContractError"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "Versioned commitment to an attestor's reviewed off-chain metadata.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "commitment",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "committed_ledger",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "version",
+          "type": "u32"
+        }
+      ],
+      "lib": "",
+      "name": "AttestorMetadataRecord"
     }
   },
   {
@@ -1197,6 +1366,56 @@
     }
   },
   {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "Optional SHA-256 digest over the canonical XDR of the complete authorized Context.",
+          "name": "expected_context_digest",
+          "type": {
+            "option": {
+              "value_type": {
+                "bytes_n": {
+                  "n": 32
+                }
+              }
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "max_uses",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "required_contract",
+          "type": {
+            "option": {
+              "value_type": "address"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "required_function",
+          "type": {
+            "option": {
+              "value_type": "symbol"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "version",
+          "type": "u32"
+        }
+      ],
+      "lib": "",
+      "name": "PolicyConfigV2"
+    }
+  },
+  {
     "udt_union_v0": {
       "cases": [
         {
@@ -1355,6 +1574,15 @@
                   "n": 32
                 }
               }
+            ]
+          }
+        },
+        {
+          "tuple_v0": {
+            "doc": "",
+            "name": "AttestorMetadata",
+            "type": [
+              "address"
             ]
           }
         }
