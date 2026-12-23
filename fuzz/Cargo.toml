@@ -49,4 +49,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "evidence_event_xdr"
+path = "fuzz_targets/evidence_event_xdr.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]

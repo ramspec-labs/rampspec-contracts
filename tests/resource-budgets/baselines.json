@@ -54,6 +54,14 @@
     "with_client_domain": { "cpuMax": 18000000, "memoryMax": 14000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "temporary" },
     "boundary_sized": { "cpuMax": 20000000, "memoryMax": 16000000, "storageWritesMax": 1, "eventsMax": 1, "ttl": "temporary" }
   },
+  "evidenceLookupScenarios": {
+    "get_evidence_present": { "cpuMax": 100000, "memoryMax": 13500, "ledgerReadsMax": 3, "storageWritesMax": 0, "eventsMax": 0 },
+    "get_evidence_missing": { "cpuMax": 35000, "memoryMax": 5600, "ledgerReadsMax": 2, "storageWritesMax": 0, "eventsMax": 0 },
+    "is_active_present": { "cpuMax": 82000, "memoryMax": 11500, "ledgerReadsMax": 3, "storageWritesMax": 0, "eventsMax": 0 },
+    "is_active_missing": { "cpuMax": 35000, "memoryMax": 5600, "ledgerReadsMax": 2, "storageWritesMax": 0, "eventsMax": 0 },
+    "get_attestor_present": { "cpuMax": 68000, "memoryMax": 10000, "ledgerReadsMax": 3, "storageWritesMax": 0, "eventsMax": 0 },
+    "get_attestor_missing": { "cpuMax": 35000, "memoryMax": 5600, "ledgerReadsMax": 2, "storageWritesMax": 0, "eventsMax": 0 }
+  },
   "growthModel": {
     "evidencePersistentEntriesPerPublication": 2,
     "additionalEntriesPerSupersession": 3,

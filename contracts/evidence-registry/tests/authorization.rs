@@ -366,7 +366,7 @@ fn upgrade_requires_admin_authorization() {
 
     env.mock_all_auths();
     let client = EvidenceRegistryClient::new(&env, &contract_id);
-    
+
     // Note: We test authorization, not actual upgrade functionality
     // The test passes if it requires admin auth (which mock_all_auths satisfies)
     // Actual upgrade will fail in test environment without real WASM, but that's expected
