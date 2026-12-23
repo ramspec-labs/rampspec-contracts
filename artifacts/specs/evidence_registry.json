@@ -777,6 +777,35 @@
   },
   {
     "function_v0": {
+      "doc": "Derives the `reason_hash` for `revoke_evidence` from bounded reason text.\\n\\nRead-only: no authorization, storage, TTL change or event. Simulate the\\ncall; submitting it as a transaction would publish the reason text.",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "reason",
+          "type": "string"
+        }
+      ],
+      "name": "revocation_reason_hash",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": {
+              "bytes_n": {
+                "n": 32
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
       "doc": "",
       "inputs": [
         {
@@ -1053,13 +1082,8 @@
         },
         {
           "doc": "",
-          "name": "InvalidMetadataVersion",
-          "value": 17
-        },
-        {
-          "doc": "",
-          "name": "StaleMetadataVersion",
-          "value": 18
+          "name": "InvalidReason",
+          "value": 19
         }
       ],
       "doc": "",

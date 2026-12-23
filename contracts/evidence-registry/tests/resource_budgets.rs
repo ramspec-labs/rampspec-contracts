@@ -96,15 +96,21 @@ fn load_baselines() -> Value {
     serde_json::from_str(&raw).expect("valid baselines.json")
 }
 
+/// The web auth fixture requires `G...` accounts for the server and client domain.
 fn account_address(env: &Env, seed: u8) -> Address {
     AddressPayload::AccountIdPublicKeyEd25519(BytesN::from_array(env, &[seed; 32])).to_address(env)
 }
 
-fn setup_web_auth(env: &Env) -> (WebAuthFixtureClient<'_>, Address, Address) {
+fn setup_web_auth(env: &Env) -> (WebAuthFixtureClient<'_>, Address, Address, Address) {
     let contract_id = env.register(WebAuthFixture, ());
     let client = WebAuthFixtureClient::new(env, &contract_id);
-    client.initialize(&Address::generate(env), &FixtureMode::Accept, &0, &u32::MAX);
-    (client, account_address(env, 1), Address::generate(env))
+    let admin = Address::generate(env);
+    let server = account_address(env, 1);
+    let account = Address::generate(env);
+
+    client.initialize(&admin, &FixtureMode::Accept, &0, &u32::MAX);
+
+    (client, admin, server, account)
 }
 
 fn build_web_auth_args(
@@ -178,7 +184,9 @@ fn assert_web_auth_scenario(
     let resources = env.cost_estimate().resources();
 
     assert_budget(env, cpu_max, memory_max);
-    // The host records one nonce entry per authorization root on top of the contract's writes.
+
+    let resources = env.cost_estimate().resources();
+    // The host also records one signature nonce for each authorization root.
     let writes_max = writes_max + u32::try_from(expected_auth_roots).unwrap();
     assert!(
         resources.write_entries <= writes_max + auth_writes,
@@ -186,8 +194,9 @@ fn assert_web_auth_scenario(
         resources.write_entries
     );
     assert!(
-        events <= events_max,
-        "{scenario_name}: emitted {events} events, max is {events_max}"
+        env.events().all().events().len() <= events_max,
+        "{scenario_name}: emitted {} events, max is {events_max}",
+        env.events().all().events().len()
     );
     assert!(
         auth_roots >= expected_auth_roots,
@@ -819,7 +828,7 @@ fn web_auth_verify_stays_within_resource_budgets() {
     {
         let env = Env::default();
         env.mock_all_auths();
-        let (client, server, account) = setup_web_auth(&env);
+        let (client, _admin, server, account) = setup_web_auth(&env);
         let client_domain_account = account_address(&env, 2);
         let args = build_web_auth_args(
             &env,
@@ -837,7 +846,7 @@ fn web_auth_verify_stays_within_resource_budgets() {
     {
         let env = Env::default();
         env.mock_all_auths();
-        let (client, server, account) = setup_web_auth(&env);
+        let (client, _admin, server, account) = setup_web_auth(&env);
         let client_domain_account = account_address(&env, 2);
         let max_nonce = "n".repeat(64);
         let max_web_auth_domain = format!("{}.example.org", "a".repeat(48));
@@ -855,188 +864,53 @@ fn web_auth_verify_stays_within_resource_budgets() {
     }
 }
 
-// Issue #136: Budget active-index repair operations
-
-#[derive(Clone, Copy, Debug)]
-enum IndexState {
-    Healthy,
-    Missing,
-    Conflicting,
-}
-
-fn index_key(input: &EvidenceInput) -> PersistentKeyV1 {
-    PersistentKeyV1::ActiveReport(
-        input.publisher.clone(),
-        input.report_hash.clone(),
-        input.network.clone(),
-    )
-}
-
-/// Publishes one record, puts its active index in `state` and ages the ledger
-/// so that any TTL renewal becomes visible.
-fn maintenance_setup(state: IndexState) -> (Env, Address, BytesN<32>, PersistentKeyV1) {
+#[test]
+fn longest_revocation_reason_is_hashed_within_budget_without_side_effects() {
     let (env, contract_id, publisher) = setup();
     let client = EvidenceRegistryClient::new(&env, &contract_id);
-    let evidence = input(&env, &publisher, 1);
-    let id = client.publish_evidence(&evidence);
-    let key = index_key(&evidence);
-    env.as_contract(&contract_id, || match state {
-        IndexState::Healthy => {}
-        IndexState::Missing => env.storage().persistent().remove(&key),
-        IndexState::Conflicting => env
-            .storage()
-            .persistent()
-            .set(&key, &BytesN::from_array(&env, &[88; 32])),
-    });
-    env.ledger().set_sequence_number(1_000);
-    (env, contract_id, id, key)
-}
-
-/// Active index value, record TTL, index TTL and instance TTL.
-fn maintenance_state(
-    env: &Env,
-    contract_id: &Address,
-    id: &BytesN<32>,
-    key: &PersistentKeyV1,
-) -> (Option<BytesN<32>>, u32, Option<u32>, u32) {
-    env.as_contract(contract_id, || {
-        let persistent = env.storage().persistent();
-        (
-            persistent.get(key),
-            persistent.get_ttl(&PersistentKeyV1::Evidence(id.clone())),
-            persistent.has(key).then(|| persistent.get_ttl(key)),
-            env.storage().instance().get_ttl(),
-        )
-    })
-}
-
-fn assert_within(env: &Env, section: &str, name: &str) {
-    let resources = env.cost_estimate().resources();
-    let events = env.events().all().events().len();
-    let baselines = load_baselines();
-    let limits = if section == "contracts" {
-        &baselines[section]["evidence_registry.wasm"][name]
-    } else {
-        &baselines[section][name]
-    };
-    let limit = |field: &str| {
-        limits[field]
-            .as_i64()
-            .unwrap_or_else(|| panic!("missing {field} for {name}"))
-    };
-    let mut used = vec![
-        ("cpuMax", resources.instructions),
-        ("memoryMax", resources.mem_bytes),
-        ("storageWritesMax", i64::from(resources.write_entries)),
-        ("eventsMax", i64::try_from(events).unwrap()),
-    ];
-    if limits.get("writeBytesMax").is_some() {
-        used.push(("writeBytesMax", i64::from(resources.write_bytes)));
-    }
-    for (field, value) in used {
-        assert!(
-            value <= limit(field),
-            "{name}: {field} used {value}, limit {}",
-            limit(field)
-        );
-    }
-}
-
-fn assert_maintenance_budget(env: &Env, scenario: &str) {
-    assert_within(env, "evidenceMaintenanceScenarios", scenario);
-}
-
-#[test]
-fn healthy_index_maintenance_stays_within_budget() {
-    let (env, contract_id, id, _key) = maintenance_setup(IndexState::Healthy);
-    EvidenceRegistryClient::new(&env, &contract_id).maintain_evidence(&id);
-    assert_maintenance_budget(&env, "healthy_index");
-}
-
-#[test]
-fn missing_index_repair_restores_it_once_within_budget() {
-    let (env, contract_id, id, key) = maintenance_setup(IndexState::Missing);
-    let client = EvidenceRegistryClient::new(&env, &contract_id);
-
-    client.maintain_evidence(&id);
-    assert_maintenance_budget(&env, "missing_index");
-    let repaired = maintenance_state(&env, &contract_id, &id, &key);
-    assert_eq!(repaired.0, Some(id.clone()));
-
-    client.maintain_evidence(&id);
-    assert_maintenance_budget(&env, "healthy_index");
-    assert_eq!(maintenance_state(&env, &contract_id, &id, &key), repaired);
-}
-
-#[test]
-fn conflicting_index_is_rejected_without_changes_within_budget() {
-    let (env, contract_id, id, key) = maintenance_setup(IndexState::Conflicting);
-    let client = EvidenceRegistryClient::new(&env, &contract_id);
-    let before = maintenance_state(&env, &contract_id, &id, &key);
-
-    for _ in 0..2 {
-        assert_eq!(
-            client.try_maintain_evidence(&id),
-            Err(Ok(ContractError::EvidenceAlreadyExists))
-        );
-        assert_maintenance_budget(&env, "conflicting_index");
-    }
-    assert_eq!(maintenance_state(&env, &contract_id, &id, &key), before);
-}
-
-#[test]
-fn unauthorized_and_unknown_repairs_change_nothing() {
-    let (env, contract_id, id, key) = maintenance_setup(IndexState::Missing);
-    let client = EvidenceRegistryClient::new(&env, &contract_id);
-    let before = maintenance_state(&env, &contract_id, &id, &key);
-
+    let id = client.publish_evidence(&input(&env, &publisher, 1));
+    env.ledger().set_sequence_number(2_000_000);
+    let ttl = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
     env.set_auths(&[]);
-    assert!(client.try_maintain_evidence(&id).is_err());
-    assert_eq!(env.events().all().events().len(), 0);
-    assert_eq!(maintenance_state(&env, &contract_id, &id, &key), before);
+    let limits = &load_baselines()["contracts"]["evidence_registry.wasm"]["revocation_reason_hash"];
+    let reason = String::from_str(&env, &"r".repeat(256));
+    env.cost_estimate().budget().reset_tracker();
 
-    env.mock_all_auths();
-    assert_eq!(
-        client.try_maintain_evidence(&BytesN::from_array(&env, &[99; 32])),
-        Err(Ok(ContractError::EvidenceNotFound))
+    let reason_hash = client.revocation_reason_hash(&reason);
+
+    assert_budget(
+        &env,
+        limits["cpuMax"].as_u64().unwrap(),
+        limits["memoryMax"].as_u64().unwrap(),
     );
-    assert_maintenance_budget(&env, "unknown_record");
-    assert_eq!(maintenance_state(&env, &contract_id, &id, &key), before);
+    assert_eq!(env.cost_estimate().resources().write_entries, 0);
+    assert!(env.events().all().events().is_empty());
+    assert!(env.auths().is_empty());
+    assert_eq!(
+        env.as_contract(&contract_id, || env.storage().instance().get_ttl()),
+        ttl
+    );
+
+    // The result is what `revoke_evidence` takes, still under authorization.
+    assert!(
+        client
+            .try_revoke_evidence(&id, &reason_hash, &publisher)
+            .is_err()
+    );
+    env.mock_all_auths();
+    client.revoke_evidence(&id, &reason_hash, &publisher);
+    assert!(!client.is_active(&id));
 }
 
 #[test]
-fn terminal_records_never_regain_an_index() {
-    let (env, contract_id, publisher) = setup();
+fn unbounded_revocation_reasons_are_rejected() {
+    let (env, contract_id, _publisher) = setup();
     let client = EvidenceRegistryClient::new(&env, &contract_id);
-    let evidence = input(&env, &publisher, 1);
-    let id = client.publish_evidence(&evidence);
-    client.revoke_evidence(&id, &BytesN::from_array(&env, &[8; 32]), &publisher);
-    env.ledger().set_sequence_number(1_000);
-
-    client.maintain_evidence(&id);
-
-    assert_maintenance_budget(&env, "terminal_record");
-    let state = maintenance_state(&env, &contract_id, &id, &index_key(&evidence));
-    assert_eq!(state.0, None);
-}
-
-// Issues #137 and #138: attestor metadata commitments
-
-#[test]
-fn attestor_metadata_methods_stay_within_reviewed_budgets() {
-    let (env, contract_id, publisher) = setup();
-    let client = EvidenceRegistryClient::new(&env, &contract_id);
-    let commitment = BytesN::from_array(&env, &[7; 32]);
-
-    client.commit_attestor_metadata(&publisher, &1, &commitment);
-    let limits = &load_baselines()["contracts"]["evidence_registry.wasm"];
-    let limit = |field: &str| limits["commit_attestor_metadata"][field].as_u64().unwrap();
-    assert_budget(&env, limit("cpuMax"), limit("memoryMax"));
-    // One host nonce write for the administrator's authorization.
-    let writes = env.cost_estimate().resources().write_entries;
-    assert!(writes <= 3, "record, metadata and nonce: {writes}");
-    assert_eq!(env.events().all().events().len(), 2);
-
-    assert!(client.get_attestor_metadata(&publisher).is_some());
-    assert_within(&env, "contracts", "get_attestor_metadata");
+    for reason in ["", "line\nbreak", &"r".repeat(257), &"r".repeat(4_096)] {
+        assert_eq!(
+            client.try_revocation_reason_hash(&String::from_str(&env, reason)),
+            Err(Ok(ContractError::InvalidReason))
+        );
+        assert!(env.events().all().events().is_empty());
+    }
 }

@@ -24,7 +24,7 @@
   ],
   "rampspec": {
     "generator": "stellar-cli 27.1.0",
-    "specSha256": "e7c8e4c9da246c0c73734902d4d97cd78e2c5a2919b6ba22551b6c694b15ffee",
-    "wasmSha256": "65afbdffaecf7781615334f5a10febee384b6365fe8eee1c3447e7dfe92a29c9"
+    "specSha256": "276e4f7e2cdafa6416e88047ed3b998098000f08a294cbf95ba9183a1e3f9f90",
+    "wasmSha256": "39f6a0f198517d99c4f4a1b03261c85f7dec8aba9b03abe80895e7e14da889ca"
   }
 }

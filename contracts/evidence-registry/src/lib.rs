@@ -10,7 +10,9 @@ use rampspec_shared_types::{
     AttestorMetadataRecord, AttestorRecord, ContractError, EvidenceInput, EvidenceRecord,
     EvidenceStatus, SCHEMA_VERSION,
 };
-use soroban_sdk::{Address, BytesN, Env, Vec, Symbol, contract, contractevent, contractimpl, xdr::ToXdr};
+use soroban_sdk::{Address, BytesN, Env, String, contract, contractevent, contractimpl};
+
+pub use validation::evidence_metadata_commitment;
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -504,8 +506,14 @@ impl EvidenceRegistry {
         record.is_some_and(|value| value.status == EvidenceStatus::Active)
     }
 
-    // `reason_hash` is opaque here; see docs/revocation-reasons.md for the
-    // canonical off-chain derivation.
+    /// Derives the `reason_hash` for `revoke_evidence` from bounded reason text.
+    ///
+    /// Read-only: no authorization, storage, TTL change or event. Simulate the
+    /// call; submitting it as a transaction would publish the reason text.
+    pub fn revocation_reason_hash(env: Env, reason: String) -> Result<BytesN<32>, ContractError> {
+        validation::revocation_reason_hash(&env, &reason)
+    }
+
     pub fn revoke_evidence(
         env: Env,
         id: BytesN<32>,

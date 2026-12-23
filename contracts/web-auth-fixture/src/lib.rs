@@ -1082,7 +1082,7 @@ pub fn evaluate_fixture_auth(
 }
 
 /// Exact SEP-45 allowlisted keys.
-#[allow(dead_code)]
+#[allow(dead_code)] // Not yet wired into `web_auth_verify`.
 fn is_allowed_web_auth_key(env: &Env, key: &Symbol) -> bool {
     *key == Symbol::new(env, "account")
         || *key == Symbol::new(env, "home_domain")
@@ -1093,7 +1093,7 @@ fn is_allowed_web_auth_key(env: &Env, key: &Symbol) -> bool {
         || *key == Symbol::new(env, "client_domain_account")
 }
 
-#[allow(dead_code)]
+#[allow(dead_code)] // Not yet wired into `web_auth_verify`.
 fn validate_arg_keys_strict(env: &Env, args: &Map<Symbol, String>) -> Result<(), WebAuthError> {
     // 1. Reject any unknown/misspelled key deterministically before auth or nonce mutation
     for (key, _) in args.iter() {

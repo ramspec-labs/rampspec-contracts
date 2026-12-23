@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { validateFixtureManifest } from "./fixture-manifest-core.mjs";
@@ -32,30 +33,36 @@ test("rejects shared fixture administration", () => {
   assert.throws(() => validateFixtureManifest(manifest), /admin roles must be distinct/);
 });
 
-const reasons = JSON.parse(await readFile("fixtures/revocation-reason-vectors.json", "utf8"));
-const fromHex = (value) => Buffer.from(value, "hex").toString("utf8");
-
-test("reproduces every revocation reason commitment", () => {
-  assert.equal(reasons.schemaVersion, 1);
-  assert.equal(reasons.domain, REVOCATION_REASON_DOMAIN);
-  assert.equal(reasons.domainHex, Buffer.from(reasons.domain).toString("hex"));
-  assert.equal(reasons.maxReasonBytes, MAX_REVOCATION_REASON_BYTES);
-  for (const vector of reasons.vectors) {
-    assert.equal(fromHex(vector.reasonUtf8Hex), vector.reason, vector.name);
-    assert.equal(revocationReasonCommitment(vector.reason), vector.commitmentHex, vector.name);
+test("pins published vector sets to their exact bytes", async () => {
+  for (const { file, sha256 } of valid.vectorSets) {
+    const content = await readFile(`fixtures/${file}`);
+    assert.equal(createHash("sha256").update(content).digest("hex"), sha256, file);
   }
-  const commitments = new Set(reasons.vectors.map((vector) => vector.commitmentHex));
-  assert.equal(commitments.size, reasons.vectors.length);
 });
 
-test("rejects every invalid revocation reason", () => {
-  for (const vector of reasons.invalid) {
-    assert.throws(
-      () => revocationReasonCommitment(fromHex(vector.reasonUtf8Hex)),
-      /revocation reason:/,
-      vector.name,
-    );
+test("rejects malformed, duplicate or unpinned vector sets", () => {
+  for (const [change, expected] of [
+    [(sets) => sets.splice(0), /non-empty/],
+    [(sets) => sets.push(structuredClone(sets[0])), /duplicate vector file/],
+    [(sets) => (sets[0].file = "../Cargo.json"), /invalid or duplicate/],
+    [(sets) => delete sets[0].contract, /identify its contract/],
+    [(sets) => (sets[0].sha256 = "00"), /pin a lowercase SHA-256/],
+  ]) {
+    const manifest = structuredClone(valid);
+    change(manifest.vectorSets);
+    assert.throws(() => validateFixtureManifest(manifest), expected);
   }
-  assert.throws(() => revocationReasonCommitment("\ud800"), /well-formed/);
-  assert.throws(() => revocationReasonCommitment(undefined), /well-formed/);
+});
+
+test("published evidence metadata commitments match an independent derivation", async () => {
+  const fixture = JSON.parse(
+    await readFile("fixtures/evidence-metadata-vectors.json", "utf8"),
+  );
+  for (const vector of fixture.vectors) {
+    const commitment = createHash("sha256")
+      .update(fixture.domain, "utf8")
+      .update(Buffer.from(vector.inputXdrHex, "hex"))
+      .digest("hex");
+    assert.equal(commitment, vector.commitmentHex, vector.name);
+  }
 });

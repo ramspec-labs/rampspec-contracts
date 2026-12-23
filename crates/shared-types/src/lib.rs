@@ -9,6 +9,11 @@ pub const SUPPORTED_PROTOCOL_BITMAP: u64 = 0x00ff;
 /// Highest accepted attestor metadata commitment version.
 pub const MAX_ATTESTOR_METADATA_VERSION: u32 = 65_535;
 pub const EVIDENCE_ID_DOMAIN: &[u8; 20] = b"rampspec-evidence-v1";
+/// Domain tag that separates evidence metadata commitments from other 32-byte hashes.
+pub const EVIDENCE_METADATA_DOMAIN: &[u8; 29] = b"rampspec-evidence-metadata-v1";
+/// Domain tag for revocation reason commitments.
+pub const REVOCATION_REASON_DOMAIN: &[u8; 29] = b"rampspec-revocation-reason-v1";
+pub const MAX_REVOCATION_REASON_BYTES: u32 = 256;
 
 pub type Hash32 = BytesN<32>;
 pub type EvidenceId = BytesN<32>;
@@ -33,12 +38,12 @@ pub enum ContractError {
     AdminProposalMissing = 14,
     UpgradeNotAllowed = 15,
     AdminProposalExpired = 16,
-    InvalidMetadataVersion = 17,
-    StaleMetadataVersion = 18,
+    // 17 and 18 are left free for changes under review.
+    InvalidReason = 19,
 }
 
 impl ContractError {
-    /// Reviewed name and numeric code of every variant, compared with the committed spec.
+    /// Reviewed name and code of every error, checked against the published spec.
     pub const SNAPSHOT_DISCRIMINANTS: &'static [(&'static str, u32)] = &[
         ("AlreadyInitialized", Self::AlreadyInitialized as u32),
         ("NotInitialized", Self::NotInitialized as u32),
@@ -56,11 +61,7 @@ impl ContractError {
         ("AdminProposalMissing", Self::AdminProposalMissing as u32),
         ("UpgradeNotAllowed", Self::UpgradeNotAllowed as u32),
         ("AdminProposalExpired", Self::AdminProposalExpired as u32),
-        (
-            "InvalidMetadataVersion",
-            Self::InvalidMetadataVersion as u32,
-        ),
-        ("StaleMetadataVersion", Self::StaleMetadataVersion as u32),
+        ("InvalidReason", Self::InvalidReason as u32),
     ];
 }
 
@@ -330,8 +331,7 @@ mod tests {
             (ContractError::AdminProposalMissing, 14),
             (ContractError::UpgradeNotAllowed, 15),
             (ContractError::AdminProposalExpired, 16),
-            (ContractError::InvalidMetadataVersion, 17),
-            (ContractError::StaleMetadataVersion, 18),
+            (ContractError::InvalidReason, 19),
         ];
 
         for (error, expected) in cases {

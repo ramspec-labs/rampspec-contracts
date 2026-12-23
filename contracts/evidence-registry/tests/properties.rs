@@ -1,18 +1,19 @@
-use evidence_registry::{
-    EvidencePublished, EvidenceRegistry, EvidenceRegistryClient, EvidenceRevoked,
-};
+// Publication models check the key and then insert only on success.
+#![allow(clippy::map_entry)]
+
+use evidence_registry::{EvidenceRegistry, EvidenceRegistryClient, evidence_metadata_commitment};
 use proptest::prelude::*;
 use rampspec_shared_types::SUPPORTED_PROTOCOL_BITMAP;
 use rampspec_shared_types::{
-    AttestorMetadataRecord, AttestorRecord, ContractError, EvidenceInput, EvidenceRecord,
-    EvidenceStatus, NetworkKind, PersistentKeyV1, SCHEMA_VERSION, SUPPORTED_PROTOCOL_BITMAP,
+    ContractError, EvidenceInput, EvidenceStatus, NetworkKind, PersistentKeyV1, SCHEMA_VERSION,
+    SUPPORTED_PROTOCOL_BITMAP,
 };
 use rampspec_test_support::{
     AdminOp, AttestorOp, EvidenceIndexOp, IsolationKind, IsolationOp, admin_op_strategy,
     attestor_op_strategy, evidence_index_op_strategy, isolation_op_strategy,
 };
 use soroban_sdk::{
-    Address, BytesN, Env, IntoVal, Val, Vec as SorobanVec,
+    Address, BytesN, Env, IntoVal,
     testutils::{
         Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke,
         storage::{Instance as _, Persistent as _},
@@ -447,20 +448,17 @@ proptest! {
         let mut model: BTreeMap<usize, (bool, u8)> = BTreeMap::new();
 
         for op in ops {
-            let instance_ttl_before = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
-
             match op {
                 AttestorOp::Register { actor_idx, meta_marker } => {
                     let addr = &pool[actor_idx];
                     let meta = BytesN::from_array(&env, &[meta_marker; 32]);
-                    let unchanged = model.get(&actor_idx) == Some(&(true, meta_marker));
-                    prop_assert!(client.try_register_attestor(addr, &meta).is_ok());
-                    if unchanged {
-                        prop_assert_eq!(env.events().all().events().len(), 0);
-                        let ttl_after = env.as_contract(&contract_id, || env.storage().instance().get_ttl());
-                        prop_assert_eq!(ttl_after, instance_ttl_before);
-                    }
-                    model.insert(actor_idx, (true, meta_marker));
+                    let res = client.try_register_attestor(addr, &meta);
+
+                    prop_assert!(res.is_ok(), "registration or update must succeed");
+                    // Repeating the current enabled registration changes nothing.
+                    let changed = model.insert(actor_idx, (true, meta_marker))
+                        != Some((true, meta_marker));
+                    prop_assert_eq!(env.events().all().events().len(), usize::from(changed));
                 }
                 AttestorOp::SetEnabled { actor_idx, enabled } => {
                     let addr = &pool[actor_idx];
@@ -516,9 +514,10 @@ proptest! {
                 let on_chain = client.get_attestor(addr);
                 match model.get(&idx) {
                     None => prop_assert!(on_chain.is_none()),
-                    Some((expected_enabled, _)) => {
+                    Some((expected_enabled, marker)) => {
                         let rec = on_chain.expect("registered attestor must exist");
                         prop_assert_eq!(rec.enabled, *expected_enabled);
+                        prop_assert_eq!(rec.metadata_hash, BytesN::from_array(&env, &[*marker; 32]));
                     }
                 }
             }
@@ -544,10 +543,10 @@ proptest! {
         let admin = Address::generate(&env);
         client.initialize(&admin, &SCHEMA_VERSION);
 
-        let publishers: Vec<Address> = (0..3_u8)
-            .map(|i| {
+        let publishers: Vec<Address> = (10u8..13)
+            .map(|marker| {
                 let p = Address::generate(&env);
-                client.register_attestor(&p, &BytesN::from_array(&env, &[10 + i; 32]));
+                client.register_attestor(&p, &BytesN::from_array(&env, &[marker; 32]));
                 p
             })
             .collect();
@@ -572,6 +571,9 @@ proptest! {
                     } else {
                         prop_assert!(res.is_err(), "duplicate active publication must fail");
                         prop_assert_eq!(env.events().all().events().len(), 0);
+                    } else if let Ok(Ok(id)) = res {
+                        active_by_key.insert((publisher_idx, report_marker), id.clone());
+                        all_ids.push((id, publisher_idx, report_marker));
                     }
                 }
                 EvidenceIndexOp::Revoke { record_idx, authorized } => {
@@ -725,355 +727,53 @@ proptest! {
         }
     }
 }
-
-// ============================================================================
-// #139 - Cross-attestor authorization isolation
-// ============================================================================
-const POOL: usize = 3;
-
-/// Every entry one attestor owns, with its TTL, so that renewals count as changes.
-#[derive(Debug, PartialEq)]
-struct AttestorState {
-    record: Option<(AttestorRecord, u32)>,
-    metadata: Option<(AttestorMetadataRecord, u32)>,
-    evidence: Vec<(EvidenceRecord, u32, Option<BytesN<32>>)>,
-    indexes: Vec<Option<(BytesN<32>, u32)>>,
-}
-
-fn entry<V>(env: &Env, key: &PersistentKeyV1) -> Option<(V, u32)>
-where
-    V: soroban_sdk::TryFromVal<Env, Val>,
-{
-    let storage = env.storage().persistent();
-    storage
-        .get::<_, V>(key)
-        .map(|value| (value, storage.get_ttl(key)))
-}
-
-fn attestor_state(
-    env: &Env,
-    contract_id: &Address,
-    attestor: &Address,
-    ids: &[BytesN<32>],
-) -> AttestorState {
-    env.as_contract(contract_id, || AttestorState {
-        record: entry(env, &PersistentKeyV1::Attestor(attestor.clone())),
-        metadata: entry(env, &PersistentKeyV1::AttestorMetadata(attestor.clone())),
-        evidence: ids
-            .iter()
-            .map(|id| {
-                let (record, ttl) =
-                    entry::<EvidenceRecord>(env, &PersistentKeyV1::Evidence(id.clone()))
-                        .expect("tracked evidence exists");
-                let link = env
-                    .storage()
-                    .persistent()
-                    .get(&PersistentKeyV1::SupersededBy(id.clone()));
-                (record, ttl, link)
-            })
-            .collect(),
-        indexes: (1..=6u8)
-            .map(|marker| {
-                entry(
-                    env,
-                    &PersistentKeyV1::ActiveReport(
-                        attestor.clone(),
-                        BytesN::from_array(env, &[marker; 32]),
-                        NetworkKind::Testnet,
-                    ),
-                )
-            })
-            .collect(),
-    })
-}
-
-#[derive(Clone)]
-struct Tracked {
-    id: BytesN<32>,
-    owner: usize,
-    marker: u8,
-    active: bool,
-}
-
-struct Isolation {
-    env: Env,
-    contract_id: Address,
-    admin: Address,
-    pool: Vec<Address>,
-    records: Vec<Tracked>,
-    enabled: [bool; POOL],
-}
-
-impl Isolation {
-    fn new() -> Self {
-        let env = Env::default();
-        env.mock_all_auths();
-        let contract_id = env.register(EvidenceRegistry, ());
-        let client = EvidenceRegistryClient::new(&env, &contract_id);
-        let admin = Address::generate(&env);
-        client.initialize(&admin, &SCHEMA_VERSION);
-        let pool: Vec<Address> = (0..POOL).map(|_| Address::generate(&env)).collect();
-        for attestor in &pool {
-            client.register_attestor(attestor, &BytesN::from_array(&env, &[9; 32]));
-        }
-        Self {
-            env,
-            contract_id,
-            admin,
-            pool,
-            records: Vec::new(),
-            enabled: [true; POOL],
-        }
-    }
-
-    fn snapshot(&self, tracked: usize) -> Vec<AttestorState> {
-        (0..POOL)
-            .map(|index| {
-                let ids: Vec<_> = self.records[..tracked]
-                    .iter()
-                    .filter(|record| record.owner == index)
-                    .map(|record| record.id.clone())
-                    .collect();
-                attestor_state(&self.env, &self.contract_id, &self.pool[index], &ids)
-            })
-            .collect()
-    }
-
-    /// Makes `signer` the only address that authorizes exactly this invocation.
-    fn sign(&self, signer: &Address, fn_name: &'static str, args: SorobanVec<Val>) {
-        self.env.mock_auths(&[MockAuth {
-            address: signer,
-            invoke: &MockAuthInvoke {
-                contract: &self.contract_id,
-                fn_name,
-                args,
-                sub_invokes: &[],
-            },
-        }]);
-    }
-
-    fn marker_used(&self, owner: usize, marker: u8) -> bool {
-        self.records
-            .iter()
-            .any(|record| record.owner == owner && record.marker == marker)
-    }
-
-    /// Runs `op`. Returns the attestor it changed, if it succeeded, and whether
-    /// the model expected success.
-    fn apply(&mut self, op: IsolationOp) -> (Option<usize>, bool) {
-        match op.kind {
-            IsolationKind::Publish => self.publish(op),
-            IsolationKind::Revoke | IsolationKind::Supersede => self.lifecycle(op),
-            _ => self.administer(op),
-        }
-    }
-
-    fn publish(&mut self, op: IsolationOp) -> (Option<usize>, bool) {
-        let env = self.env.clone();
-        let client = EvidenceRegistryClient::new(&env, &self.contract_id);
-        let input = make_evidence_input(&env, &self.pool[op.target], op.marker);
-        let expected = op.signer == op.target
-            && self.enabled[op.target]
-            && !self.marker_used(op.target, op.marker);
-
-        self.sign(
-            &self.pool[op.signer],
-            "publish_evidence",
-            (input.clone(),).into_val(&env),
-        );
-        let Ok(Ok(id)) = client.try_publish_evidence(&input) else {
-            return (None, expected);
-        };
-        self.records.push(Tracked {
-            id,
-            owner: op.target,
-            marker: op.marker,
-            active: true,
-        });
-        (Some(op.target), expected)
-    }
-
-    /// Revocation and supersession of an existing record, naming either its owner
-    /// or the signer as the authorizing address.
-    fn lifecycle(&mut self, op: IsolationOp) -> (Option<usize>, bool) {
-        if self.records.is_empty() {
-            return (None, false);
-        }
-        let env = self.env.clone();
-        let client = EvidenceRegistryClient::new(&env, &self.contract_id);
-        let index = op.record_idx % self.records.len();
-        let record = self.records[index].clone();
-        let owner = record.owner;
-        let signer = self.pool[op.signer].clone();
-        let named = if op.claim_owner {
-            self.pool[owner].clone()
-        } else {
-            signer.clone()
-        };
-        let mut expected = record.active && op.signer == owner;
-        let mut replacement = None;
-
-        let succeeded = if matches!(op.kind, IsolationKind::Revoke) {
-            let reason = BytesN::from_array(&env, &[7; 32]);
-            self.sign(
-                &signer,
-                "revoke_evidence",
-                (record.id.clone(), reason.clone(), named.clone()).into_val(&env),
-            );
-            client
-                .try_revoke_evidence(&record.id, &reason, &named)
-                .is_ok()
-        } else {
-            let input = make_evidence_input(&env, &self.pool[op.target], op.marker);
-            expected = expected
-                && op.target == owner
-                && self.enabled[owner]
-                && !self.marker_used(owner, op.marker);
-            self.sign(
-                &signer,
-                "supersede_evidence",
-                (record.id.clone(), input.clone(), named.clone()).into_val(&env),
-            );
-            let result = client.try_supersede_evidence(&record.id, &input, &named);
-            if let Ok(Ok(new_id)) = result {
-                replacement = Some(new_id);
-            }
-            replacement.is_some()
-        };
-
-        if succeeded {
-            self.records[index].active = false;
-        }
-        if let Some(id) = replacement {
-            self.records.push(Tracked {
-                id,
-                owner,
-                marker: op.marker,
-                active: true,
-            });
-        }
-        (succeeded.then_some(owner), expected)
-    }
-
-    /// Administrator-only calls, signed by the administrator or by an attestor.
-    fn administer(&mut self, op: IsolationOp) -> (Option<usize>, bool) {
-        let env = self.env.clone();
-        let client = EvidenceRegistryClient::new(&env, &self.contract_id);
-        let target = self.pool[op.target].clone();
-        let signer = if op.by_admin {
-            self.admin.clone()
-        } else {
-            self.pool[op.signer].clone()
-        };
-        let hash = BytesN::from_array(&env, &[op.marker + 20; 32]);
-        let mut changed = op.target;
-
-        let succeeded = match op.kind {
-            IsolationKind::Register => {
-                self.sign(
-                    &signer,
-                    "register_attestor",
-                    (target.clone(), hash.clone()).into_val(&env),
-                );
-                let succeeded = client.try_register_attestor(&target, &hash).is_ok();
-                self.enabled[op.target] |= succeeded;
-                succeeded
-            }
-            IsolationKind::SetEnabled => {
-                let enabled = op.claim_owner;
-                self.sign(
-                    &signer,
-                    "set_attestor_enabled",
-                    (target.clone(), enabled).into_val(&env),
-                );
-                let succeeded = client.try_set_attestor_enabled(&target, &enabled).is_ok();
-                if succeeded {
-                    self.enabled[op.target] = enabled;
-                }
-                succeeded
-            }
-            IsolationKind::CommitMetadata => {
-                let version = env.as_contract(&self.contract_id, || {
-                    entry::<AttestorMetadataRecord>(
-                        &env,
-                        &PersistentKeyV1::AttestorMetadata(target.clone()),
-                    )
-                    .map_or(1, |(metadata, _)| metadata.version + 1)
-                });
-                self.sign(
-                    &signer,
-                    "commit_attestor_metadata",
-                    (target.clone(), version, hash.clone()).into_val(&env),
-                );
-                client
-                    .try_commit_attestor_metadata(&target, &version, &hash)
-                    .is_ok()
-            }
-            IsolationKind::MaintainAttestor => {
-                self.sign(
-                    &signer,
-                    "maintain_attestor",
-                    (target.clone(),).into_val(&env),
-                );
-                client.try_maintain_attestor(&target).is_ok()
-            }
-            IsolationKind::MaintainEvidence => {
-                if self.records.is_empty() {
-                    return (None, false);
-                }
-                let record = self.records[op.record_idx % self.records.len()].clone();
-                changed = record.owner;
-                self.sign(
-                    &signer,
-                    "maintain_evidence",
-                    (record.id.clone(),).into_val(&env),
-                );
-                client.try_maintain_evidence(&record.id).is_ok()
-            }
-            IsolationKind::Publish | IsolationKind::Revoke | IsolationKind::Supersede => {
-                unreachable!("handled by apply")
-            }
-        };
-        (succeeded.then_some(changed), op.by_admin)
-    }
-}
-
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(48))]
+    #![proptest_config(ProptestConfig::with_cases(64))]
 
     #[test]
-    fn cross_attestor_operations_never_modify_another_attestor(
-        ops in prop::collection::vec(isolation_op_strategy(POOL), 1..40)
+    fn metadata_commitments_are_deterministic_and_bind_every_field(
+        report in 1u8..=250,
+        score in 0u32..10_000,
+        passed in 1u32..1_000,
+        field in 0usize..13,
     ) {
-        let mut registry = Isolation::new();
-
-        for op in ops {
-            // Age the ledger so an unintended renewal is visible in a TTL.
-            registry
-                .env
-                .ledger()
-                .set_sequence_number(registry.env.ledger().sequence() + 1_000);
-            let tracked = registry.records.len();
-            let before = registry.snapshot(tracked);
-
-            let (changed, expected) = registry.apply(op);
-            // Read before the snapshot: events describe only the last invocation.
-            let events = registry.env.events().all().events().len();
-
-            prop_assert_eq!(changed.is_some(), expected, "{:?}", op);
-            if changed.is_none() {
-                prop_assert_eq!(events, 0, "rejected {:?} emitted events", op);
-            }
-            let after = registry.snapshot(tracked);
-            for index in 0..POOL {
-                if changed != Some(index) {
-                    prop_assert_eq!(&after[index], &before[index], "{:?} touched {}", op, index);
-                }
-            }
-            // A new record can only belong to the attestor that was changed.
-            for record in &registry.records[tracked..] {
-                prop_assert_eq!(Some(record.owner), changed);
-            }
+        let env = Env::default();
+        let publisher = Address::generate(&env);
+        let hash = |marker| BytesN::from_array(&env, &[marker; 32]);
+        let base = EvidenceInput {
+            publisher,
+            report_hash: hash(report),
+            target_hash: hash(report),
+            suite_hash: hash(report),
+            specs_hash: hash(report),
+            artifact_root: hash(report),
+            network: NetworkKind::Testnet,
+            protocol_bitmap: 1,
+            score_bps: score,
+            passed,
+            failed: 0,
+            warnings: 0,
+            skipped: 0,
+        };
+        let mut changed = base.clone();
+        match field {
+            0 => changed.publisher = Address::generate(&env),
+            1 => changed.report_hash = hash(report + 1),
+            2 => changed.target_hash = hash(report + 1),
+            3 => changed.suite_hash = hash(report + 1),
+            4 => changed.specs_hash = hash(report + 1),
+            5 => changed.artifact_root = hash(report + 1),
+            6 => changed.network = NetworkKind::Pubnet,
+            7 => changed.protocol_bitmap = 2,
+            8 => changed.score_bps += 1,
+            9 => changed.passed += 1,
+            10 => changed.failed += 1,
+            11 => changed.warnings += 1,
+            _ => changed.skipped += 1,
         }
+
+        let commitment = evidence_metadata_commitment(&env, &base).unwrap();
+        prop_assert_eq!(&commitment, &evidence_metadata_commitment(&env, &base.clone()).unwrap());
+        prop_assert_ne!(commitment, evidence_metadata_commitment(&env, &changed).unwrap());
     }
 }

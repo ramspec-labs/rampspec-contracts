@@ -6,10 +6,9 @@ Future releases must describe storage reads/writes, event and error compatibilit
 
 The web-auth and policy-account packages are test fixtures. Their bindings may be used only in deterministic test environments and must not be migrated into pubnet authentication or custody logic.
 
-## Unreleased: attestor metadata commitments
+## Unreleased: revocation reason limits and evidence commitments
 
-- Storage: adds the `AttestorMetadata` persistent key. Existing keys and value shapes are unchanged; no migration is needed.
-- Interface: adds `commit_attestor_metadata`, `get_attestor_metadata`, the `attestor_metadata_committed` event, the `AttestorMetadataRecord` type and errors `InvalidMetadataVersion` (17) and `StaleMetadataVersion` (18).
-- Indexers: a commit that changes `metadata_hash` also emits the existing `attestor_set` event, so current indexers stay accurate.
-- TTL: `maintain_attestor` also extends the metadata entry when one exists.
-- Rollback: an older WASM ignores the new entries.
+- ABI: adds the read-only method `revocation_reason_hash` and error `InvalidReason` (19). No existing method, type, event or error number changes. Regenerate clients to use the new method.
+- Storage and TTL: no new keys, no record changes and no new TTL effects. No migration or indexer replay is needed.
+- Evidence metadata commitments are a Rust library function and an off-chain convention; the deployed contract does not depend on them.
+- Rollback: restoring the previous WASM removes the new method only. Hashes already used in revocations stay valid.
